@@ -1,0 +1,13 @@
+{
+  "name": "personal-card-app",
+  "version": "1.0.0",
+  "description": "个人互动电子名片（准公测可自部署版，支持手机扫码活码、AI整理与提词卡）",
+  "private": true,
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

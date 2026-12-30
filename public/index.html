@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>互动电子名片 · 创作工作台</title>
+<link rel="stylesheet" href="/shared/card.css" />
+<link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+
+<!-- ==================== Auth View ==================== -->
+<section class="auth-page hidden" id="authView">
+  <div class="auth-shell">
+    <div class="auth-brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="11" r="2"/><path d="M14.5 9.5h3.5M14.5 13h3.5"/></svg>
+      </div>
+      <div>
+        <div style="font-size:17px; font-weight:700;">互动电子名片工作台</div>
+        <div style="font-size:11.5px; color:var(--st-muted);">制作、发布并管理你的个人名片微官网</div>
+      </div>
+    </div>
+
+    <p class="auth-sub">上传照片、填好介绍，即刻生成永久二维码链接。客户微信扫一扫直接浏览，无需下载任何 App。</p>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="authTabLogin" type="button" onclick="switchAuthTab('login')">登录</button>
+      <button class="auth-tab" id="authTabReg" type="button" onclick="switchAuthTab('register')">注册新账号</button>
+    </div>
+
+    <div class="auth-err hidden" id="authErr"></div>
+
+    <form id="authForm" onsubmit="submitAuth(event)">
+      <div class="field">
+        <label>账号（手机号 / 邮箱 / 英文昵称）</label>
+        <input class="input" id="authAccount" autocomplete="username" placeholder="例如 13800138000 或 zhangsan" required />
+      </div>
+      <div class="field">
+        <label>密码（至少 6 位）</label>
+        <input class="input" id="authPassword" type="password" autocomplete="current-password" placeholder="请输入密码" required />
+      </div>
+
+      <div id="regExtraFields" class="hidden">
+        <div class="field">
+          <label>你的称呼（选填）</label>
+          <input class="input" id="authDisplayName" placeholder="例如 陈敏" />
+        </div>
+        <div class="field">
+          <label>先选一个起步模板</label>
+          <select class="select" id="authPreset">
+            <option value="job">求职交互简历（战绩明细 + 能力雷达）</option>
+            <option value="designer">室内设计师（作品案例 + 预算参考）</option>
+            <option value="store">实体门店店长（到店体验券 + 产品）</option>
+            <option value="advisor">企业财税顾问（常见问答 + 案例）</option>
+            <option value="factory">包装源头工厂（样品申领 + 报价）</option>
+          </select>
+        </div>
+        <div class="field hidden" id="inviteField">
+          <label>公测邀请码（必填）</label>
+          <input class="input" id="authInvite" placeholder="请输入管理员提供的内测邀请码" />
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="authSubmitBtn" style="width:100%; padding:10px; font-size:13.5px; margin-top:4px;" type="submit">登录进入工作台</button>
+    </form>
+
+    <div class="auth-foot">
+      <button class="auth-link" type="button" onclick="quickDemoLogin()">用示例账号快速体验</button>
+      <a class="auth-link" href="/c/demo" target="_blank" rel="noopener">看公开示例名片 →</a>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== Studio View ==================== -->
+<div id="studioView" class="hidden">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="11" r="2"/><path d="M14.5 9.5h3.5M14.5 13h3.5"/></svg>
+      </div>
+      <span class="brand-title">电子名片</span>
+      <div class="card-switcher">
+        <select class="card-select" id="cardSelect" onchange="selectCardById(this.value)" aria-label="切换名片"></select>
+        <button class="btn btn-sm" type="button" onclick="openNewCardModal()">+ 新建</button>
+      </div>
+      <div class="stats-pill" id="statsPill" title="该名片公开链接的真实扫码访问统计">
+        <span>浏览 <b id="statTotal">0</b></span>
+        <span>今日 <b id="statToday">0</b></span>
+        <span>联系 <b id="statClicks">0</b></span>
+      </div>
+    </div>
+
+    <div class="mode-switch">
+      <button class="mode-btn active" id="modeStudioBtn" type="button" onclick="setViewMode('studio')">编辑与预览</button>
+      <button class="mode-btn" id="modeClientBtn" type="button" onclick="setViewMode('client')">全屏看效果</button>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn" id="saveBtn" type="button" onclick="saveCurrentCard()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        <span id="saveBtnLabel">已保存</span>
+      </button>
+      <button class="btn btn-brand" type="button" onclick="openPromptCardModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>讲解提词卡</span>
+      </button>
+      <button class="btn btn-primary" type="button" onclick="openQrModal()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
+        <span>扫码与交付</span>
+      </button>
+      <button class="btn btn-sm" type="button" onclick="logout()" title="退出当前账号">退出</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <!-- Left Editor Pane -->
+    <aside class="editor-pane">
+      <nav class="editor-tabs">
+        <button class="editor-tab active" data-tab="style" type="button" onclick="switchTab('style')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          样式与模板
+        </button>
+        <button class="editor-tab" data-tab="photo" type="button" onclick="switchTab('photo')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M5 20c1.4-3.8 4.4-5.5 7-5.5s5.6 1.7 7 5.5"/></svg>
+          照片与修图
+        </button>
+        <button class="editor-tab" data-tab="content" type="button" onclick="switchTab('content')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          填写信息
+        </button>
+        <button class="editor-tab" data-tab="layout" type="button" onclick="switchTab('layout')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          页面设置
+        </button>
+      </nav>
+
+      <div class="editor-body">
+        <div class="ai-entry-bar">
+          <div>
+            <div class="ai-entry-t">不会写介绍？粘贴旧简历或大白话一键整理</div>
+            <div class="ai-entry-s">自动删空话、提炼真实成绩，直接填进当前名片</div>
+          </div>
+          <button class="btn btn-primary btn-sm" type="button" onclick="openOrganizerModal()">一键整理</button>
+        </div>
+
+        <!-- TAB 1: Style -->
+        <section class="tab-panel active" id="panel-style">
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">1. 套用行业场景模板</span><span class="sec-hint">会覆盖当前文案</span></div>
+            <div class="grid-2" id="personaGrid"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">2. 封面构图</span></div>
+            <div class="grid-3" id="coverModeRow"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">3. 配色风格（4 套干净亮色）</span></div>
+            <div class="grid-2" id="skinGrid"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">4. 浏览方式</span></div>
+            <div class="grid-3" id="fwRow"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">5. 联系页可选小工具（单选 1 个或关闭）</span></div>
+            <div class="grid-2" id="toolGrid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Photo & WeChat QR -->
+        <section class="tab-panel" id="panel-photo">
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">1. 个人形象照</span><span class="sec-hint">支持任意清晰生活照</span></div>
+            <div class="upload-card">
+              <div class="upload-thumb"><img id="thumbPreview" alt="头像" /></div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:12.5px; font-weight:700; margin-bottom:2px;" id="photoSourceLabel">当前照片</div>
+                <div style="font-size:11px; color:var(--st-muted); line-height:1.4; margin-bottom:7px;">没有大片可切「场景+头像」或「留白装裱」，同样体面。</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <label class="btn btn-primary btn-sm" style="cursor:pointer;">上传我的照片<input type="file" accept="image/*" style="display:none;" onchange="handlePhotoUpload(event)" /></label>
+                  <button class="btn btn-sm" type="button" onclick="useDemoPortrait('/demo/female.jpg','实拍示范照（女）')">女示范</button>
+                  <button class="btn btn-sm" type="button" onclick="useDemoPortrait('/demo/male.jpg','实拍示范照（男）')">男示范</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">2. 基础修图（本地实时免费）</span></div>
+            <div class="field"><label>背景替换（浅色底照片可直接换）</label><div class="pill-row" id="bgPresetRow"></div></div>
+            <div class="field"><label>色调</label><div class="pill-row" id="filterPresetRow"></div></div>
+            <div class="slider-row"><span>缩放</span><input type="range" id="zoomRange" min="100" max="155" value="100" oninput="updatePhotoParam('zoom',this.value)" /><span class="slider-val" id="zoomVal">100%</span></div>
+            <div class="slider-row"><span>上下位置</span><input type="range" id="offsetYRange" min="-25" max="25" value="0" oninput="updatePhotoParam('offsetY',this.value)" /><span class="slider-val" id="offsetYVal">0%</span></div>
+            <div class="slider-row"><span>亮度</span><input type="range" id="brightRange" min="-15" max="25" value="4" oninput="updatePhotoParam('brightness',this.value)" /><span class="slider-val" id="brightVal">+4</span></div>
+            <div class="slider-row" id="chromaRow"><span>换底容差</span><input type="range" id="chromaRange" min="12" max="75" value="36" oninput="updatePhotoParam('chroma',this.value)" /><span class="slider-val" id="chromaVal">36</span></div>
+
+            <div class="compare-box">
+              <img class="compare-img" id="cmpBefore" alt="原图" />
+              <div class="compare-after-wrap" id="cmpAfterWrap" style="clip-path: inset(0 0 0 50%);">
+                <img class="compare-img" id="cmpAfter" alt="修图后" />
+              </div>
+              <div class="compare-divider" id="cmpDiv" style="left:50%;">
+                <div class="compare-handle" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 17 4 12 9 7"/><polyline points="15 7 20 12 15 17"/></svg></div>
+              </div>
+              <span class="compare-tag l">原图</span>
+              <span class="compare-tag r">处理后</span>
+              <input type="range" class="compare-range" min="5" max="95" value="50" oninput="updateCompare(this.value)" />
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">3. 个人微信二维码（强烈推荐上传）</span></div>
+            <div class="upload-card">
+              <div class="upload-thumb square" id="wxQrThumb">未上传</div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:12px; font-weight:700; margin-bottom:2px;">微信内长按识别直接加好友</div>
+                <div style="font-size:11px; color:var(--st-muted); line-height:1.4; margin-bottom:7px;">打开微信「我 → 头像 → 二维码名片」保存图片上传即可。</div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <label class="btn btn-primary btn-sm" style="cursor:pointer;">上传微信二维码<input type="file" accept="image/*" style="display:none;" onchange="handleWechatQrUpload(event)" /></label>
+                  <button class="btn btn-sm" type="button" onclick="clearWechatQr()">清除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">4. 场景头图（「场景+头像」模式顶部背景）</span></div>
+            <div class="upload-card">
+              <div class="upload-thumb wide"><img id="bannerThumb" alt="头图" /></div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:11px; color:var(--st-muted); line-height:1.4; margin-bottom:7px;">可换成你的办公室、门店门头、工地实景或作品大图。</div>
+                <label class="btn btn-sm" style="cursor:pointer;">上传场景头图<input type="file" accept="image/*" style="display:none;" onchange="handleBannerUpload(event)" /></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">5. 云端 AI 精修槽位（祛痘坑 / 发型）</span></div>
+            <div class="note-box" id="aiImageNote">支持在 .env 配置 IMAGE_RETOUCH_ENDPOINT 接入锁脸精修模型，默认先使用上方免费本地柔光与换底。</div>
+            <div class="field"><label>肤质修复</label><div class="pill-row" id="skinRetouchRow"></div></div>
+            <div class="field"><label>发型适配</label><div class="pill-row" id="hairStyleRow"></div></div>
+            <button class="btn btn-sm" type="button" onclick="triggerCloudRetouch()">调用云端 AI 精修</button>
+          </div>
+        </section>
+
+        <!-- TAB 3: Content -->
+        <section class="tab-panel" id="panel-content">
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">基本信息</span></div>
+            <div class="grid-2">
+              <div class="field"><label>姓名</label><input class="input" id="f_name" oninput="setProfileField('name',this.value)" /></div>
+              <div class="field"><label>职位 / 身份</label><input class="input" id="f_role" oninput="setProfileField('role',this.value)" /></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label>公司 / 门店</label><input class="input" id="f_org" oninput="setProfileField('org',this.value)" /></div>
+              <div class="field"><label>所在城市 / 年限</label><input class="input" id="f_city" oninput="setProfileField('city',this.value)" /></div>
+            </div>
+            <div class="field"><label>一句话介绍</label><textarea class="textarea" id="f_bio" oninput="setProfileField('bio',this.value)"></textarea></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">联系方式与地址</span></div>
+            <div class="grid-2">
+              <div class="field"><label>手机号</label><input class="input" id="f_phone" oninput="setProfileField('phone',this.value)" /></div>
+              <div class="field"><label>微信号</label><input class="input" id="f_wechat" oninput="setProfileField('wechat',this.value)" /></div>
+            </div>
+            <div class="field"><label>地址 / 期望城市</label><input class="input" id="f_addr" oninput="setProfileField('address',this.value)" /></div>
+            <div class="field"><label>通讯录隐藏备注（写入 .vcf，不展示在页面）</label><input class="input" id="f_kw" oninput="setProfileField('vcardNote',this.value)" /></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">核心业务 / 擅长方向</span></div>
+            <div id="svcEditor"></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">作品 / 项目实拍（每张可独立换图）</span></div>
+            <div id="workEditor"></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">核心实绩卡（开启战绩卡后显示）</span></div>
+            <div id="kpiEditor"></div>
+          </div>
+        </section>
+
+        <!-- TAB 4: Layout & Publishing -->
+        <section class="tab-panel" id="panel-layout">
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">名片名称与短链地址</span></div>
+            <div class="field">
+              <label>后台管理标题（仅自己区分多张名片用）</label>
+              <input class="input" id="f_cardTitle" oninput="setMetaField('title',this.value)" />
+            </div>
+            <div class="field">
+              <label>专属公开短链（字母 / 数字 / 横线）</label>
+              <div class="slug-input-wrap">
+                <span class="slug-prefix" id="slugPrefix">/c/</span>
+                <input id="f_slug" oninput="setMetaField('slug',this.value)" placeholder="例如 chenmin" />
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">页面开关与顺序</span></div>
+            <div id="moduleList"></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">增强互动与隐私开关</span></div>
+            <div class="mod-row">
+              <button class="toggle" id="kpiToggle" type="button" onclick="toggleFeature('showKpi')"></button>
+              <div>
+                <div style="font-size:12.5px; font-weight:700;">4 张可点明细战绩卡</div>
+                <div style="font-size:11px; color:var(--st-muted);">点击数字展开真实依据（求职 / 运营 / 顾问推荐）</div>
+              </div>
+              <span></span>
+            </div>
+            <div class="mod-row">
+              <button class="toggle" id="radarToggle" type="button" onclick="toggleFeature('showRadar')"></button>
+              <div>
+                <div style="font-size:12.5px; font-weight:700;">6 维能力结构雷达图</div>
+                <div style="font-size:11px; color:var(--st-muted);">点维度看客观打分依据</div>
+              </div>
+              <span></span>
+            </div>
+            <div class="mod-row">
+              <button class="toggle" id="privacyToggle" type="button" onclick="toggleFeature('privacyMask')"></button>
+              <div>
+                <div style="font-size:12.5px; font-weight:700;">手机号隐藏中间 4 位</div>
+                <div style="font-size:11px; color:var(--st-muted);">客户点「查看号码」才显示完整手机号</div>
+              </div>
+              <span></span>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-head"><span class="sec-title">名片管理</span></div>
+            <button class="btn btn-danger btn-sm" type="button" onclick="deleteCurrentCard()">删除当前名片</button>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Right Preview Stage -->
+    <section class="stage-pane">
+      <div class="quick-bar">
+        <button class="q-chip active" data-step="0" type="button" onclick="quickStep(0)">简介</button>
+        <button class="q-chip" data-step="1" type="button" onclick="quickStep(1)">业务</button>
+        <button class="q-chip" data-step="2" type="button" onclick="quickStep(2)">作品</button>
+        <button class="q-chip" data-step="3" type="button" onclick="quickStep(3)">联系</button>
+        <span class="quick-sep"></span>
+        <div id="quickSkinDots" style="display:flex; gap:3px;"></div>
+      </div>
+
+      <div class="phone-shell">
+        <div class="phone-island" aria-hidden="true"></div>
+        <div class="phone-screen" id="phoneScreen">
+          <div class="phone-status" id="phoneStatus">
+            <span>9:41</span>
+            <span>5G · 96%</span>
+          </div>
+          <div id="studioCardMount"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ==================== Modals ==================== -->
+<!-- Create New Card Modal -->
+<div class="modal-mask" id="newCardModal" onclick="if(event.target===this) closeModal('newCardModal')">
+  <div class="modal-card" style="width:min(440px,100%);">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+      <div style="font-size:15.5px; font-weight:700;">新建一张电子名片</div>
+      <button class="icon-btn" type="button" onclick="closeModal('newCardModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="field">
+      <label>名片名称（方便多张名片区分）</label>
+      <input class="input" id="newCardTitle" placeholder="例如：给B端客户的工厂名片" />
+    </div>
+    <div class="field">
+      <label>起步模板</label>
+      <select class="select" id="newCardPreset">
+        <option value="job">求职交互简历</option>
+        <option value="designer">室内设计师</option>
+        <option value="store">实体门店店长</option>
+        <option value="advisor">企业财税顾问</option>
+        <option value="factory">包装源头工厂</option>
+      </select>
+    </div>
+    <button class="btn btn-primary" style="width:100%; padding:9px;" type="button" onclick="createNewCard()">立即创建</button>
+  </div>
+</div>
+
+<!-- Owner-Only Private Teleprompter Modal -->
+<div class="modal-mask" id="promptModal" onclick="if(event.target===this) closeModal('promptModal')">
+  <div class="modal-card">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+      <div style="font-size:16px; font-weight:700;">当面讲解提词卡（仅本人后台可见）</div>
+      <button class="icon-btn" type="button" onclick="closeModal('promptModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <p style="font-size:12px; color:var(--st-muted); margin:0 0 12px;">系统严格隔离此模块，公开扫码页 /c/:slug 绝不会输出任何提词或追问数据。</p>
+    <div class="modal-tabs">
+      <button class="m-pill active" data-ptab="oneMin" type="button" onclick="switchPromptTab('oneMin')">1 分钟完整版</button>
+      <button class="m-pill" data-ptab="thirtySec" type="button" onclick="switchPromptTab('thirtySec')">被打断 · 30 秒版</button>
+      <button class="m-pill" data-ptab="qa" type="button" onclick="switchPromptTab('qa')">高频追问速览</button>
+    </div>
+    <div id="promptModalBody"></div>
+  </div>
+</div>
+
+<!-- One-Click Plain-Text / Old Resume Organizer Modal -->
+<div class="modal-mask" id="orgModal" onclick="if(event.target===this) closeModal('orgModal')">
+  <div class="modal-card">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+      <div style="font-size:16px; font-weight:700;">旧简历 / 大白话一键整理成名片</div>
+      <button class="icon-btn" type="button" onclick="closeModal('orgModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <p style="font-size:12px; color:var(--st-muted); margin:0 0 10px;" id="orgSubtitle">随便粘一段旧简历或口语介绍，系统先揪出空话毛病，再将真实数字提炼进名片（严禁瞎编）。</p>
+    <div class="pill-row" style="margin-bottom:8px;">
+      <button class="pill-btn" type="button" onclick="fillSampleDraft('job')">填入：求职旧简历示例</button>
+      <button class="pill-btn" type="button" onclick="fillSampleDraft('design')">填入：装修大白话示例</button>
+      <button class="pill-btn" type="button" onclick="fillSampleDraft('store')">填入：门店老板口述示例</button>
+    </div>
+    <textarea class="textarea" id="orgInput" style="min-height:110px;" placeholder="把你的旧简历、或者随口说的几句话粘在这里..."></textarea>
+    <div style="display:flex; gap:8px; margin-top:10px;">
+      <button class="btn btn-primary" id="orgRunBtn" style="flex:1;" type="button" onclick="diagnoseDraft()">第 1 步：诊断毛病并提炼</button>
+    </div>
+    <div id="orgResult"></div>
+  </div>
+</div>
+
+<!-- Live QR & Delivery Modal -->
+<div class="modal-mask" id="qrModal" onclick="if(event.target===this) closeModal('qrModal')">
+  <div class="modal-card" style="width:min(460px,100%);">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+      <div style="font-size:15.5px; font-weight:700;">专属二维码与交付</div>
+      <button class="icon-btn" type="button" onclick="closeModal('qrModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div style="text-align:center; padding:4px 0 8px;">
+      <div id="modalQrBox" style="display:inline-block; padding:12px; background:#fff; border:1px solid var(--st-border); border-radius:12px;"></div>
+      <div style="font-size:15px; font-weight:700; margin-top:10px;" id="modalQrName"></div>
+      <div style="font-size:12px; color:var(--st-muted); margin-top:2px;" id="modalQrSub"></div>
+    </div>
+    <div class="live-url-box">
+      <div class="live-url-txt" id="modalLiveUrl"></div>
+      <button class="btn btn-sm" type="button" onclick="copyLiveUrl()">复制</button>
+      <a class="btn btn-sm btn-brand" id="modalOpenLiveLink" href="/c/demo" target="_blank" rel="noopener">打开</a>
+    </div>
+    <div class="note-box" id="modalLanTip"></div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="btn" style="flex:1;" type="button" onclick="renderer.downloadVcf()">导出 .vcf 通讯录</button>
+      <button class="btn" style="flex:1;" type="button" onclick="renderer.openPrintResume()">导出 A4 单页简历</button>
+      <button class="btn btn-primary" style="flex:1 1 100%;" type="button" onclick="closeModal('qrModal'); openWallpaperModal();">生成手机锁屏亮码壁纸</button>
+    </div>
+  </div>
+</div>
+
+<!-- Wallpaper Modal -->
+<div class="modal-mask" id="wallpaperModal" onclick="if(event.target===this) closeModal('wallpaperModal')">
+  <div class="modal-card" style="width:min(440px,100%);">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+      <div style="font-size:15.5px; font-weight:700;">手机锁屏亮码壁纸（9:16）</div>
+      <button class="icon-btn" type="button" onclick="closeModal('wallpaperModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="wp-wrap"><canvas id="wpCanvas" width="540" height="960"></canvas></div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn" style="flex:1;" type="button" onclick="closeModal('wallpaperModal')">关闭</button>
+      <button class="btn btn-primary" style="flex:1;" type="button" onclick="downloadWallpaper()">保存壁纸 PNG</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/shared/qr.js"></script>
+<script src="/shared/card-renderer.js"></script>
+<script src="/studio.js"></script>
+</body>
+</html>

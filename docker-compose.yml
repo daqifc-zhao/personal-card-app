@@ -1,0 +1,11 @@
+services:
+  personal-card:
+    build: .
+    container_name: personal-card-app
+    restart: unless-stopped
+    ports:
+      - "3080:3080"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data

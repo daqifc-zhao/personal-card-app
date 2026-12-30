@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<title>__OG_TITLE__ · 个人电子名片</title>
+<meta name="description" content="__OG_DESC__" />
+<meta property="og:title" content="__OG_TITLE__" />
+<meta property="og:description" content="__OG_DESC__" />
+<meta property="og:image" content="__OG_IMAGE__" />
+<meta property="og:type" content="profile" />
+<link rel="stylesheet" href="/shared/card.css" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #ECECE8;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
+  }
+  .pub-wrap {
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .pub-frame {
+    width: 100%;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+  .pub-footer {
+    display: none;
+  }
+  .pub-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translate(-50%, 8px);
+    z-index: 90;
+    background: rgba(24, 24, 27, 0.92);
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 180ms ease;
+    white-space: nowrap;
+  }
+  .pub-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (min-width: 520px) {
+    .pub-wrap { padding: 18px 16px 14px; }
+    .pub-frame {
+      width: 400px;
+      height: min(790px, calc(100dvh - 68px));
+      border-radius: 26px;
+      box-shadow: 0 22px 54px -16px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    }
+    .pub-footer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: #666660;
+    }
+    .pub-footer a {
+      color: #1F5D4B;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .pub-footer a:hover { text-decoration: underline; }
+  }
+</style>
+</head>
+<body>
+<div class="pub-wrap">
+  <main class="pub-frame" id="cardMount"></main>
+  <footer class="pub-footer">
+    <span>互动电子名片</span>
+    <span>·</span>
+    <a href="/">我也要做一个 →</a>
+  </footer>
+</div>
+<div class="pub-toast" id="pubToast" role="status" aria-live="polite"></div>
+
+<script>window.__INITIAL_CARD__ = __INITIAL_CARD_JSON__;</script>
+<script src="/shared/qr.js"></script>
+<script src="/shared/card-renderer.js"></script>
+<script>
+(function () {
+  const card = window.__INITIAL_CARD__;
+  const toastEl = document.getElementById('pubToast');
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  function trackEvent(type) {
+    if (!card || !card.slug) return;
+    const payload = JSON.stringify({ type });
+    if (navigator.sendBeacon) {
+      try {
+        const blob = new Blob([payload], { type: 'application/json' });
+        navigator.sendBeacon(`/api/c/${encodeURIComponent(card.slug)}/event`, blob);
+        return;
+      } catch {}
+    }
+    fetch(`/api/c/${encodeURIComponent(card.slug)}/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  const renderer = window.CardRenderer.create(document.getElementById('cardMount'), {
+    isPublic: true,
+    shareUrl: window.location.href,
+    onToast: showToast,
+    onEvent: trackEvent,
+  });
+
+  if (card && card.data) {
+    renderer.setCard(card.data, { shareUrl: window.location.href });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!card?.data || card.data.framework !== 'slides') return;
+    const total = (card.data.modules || []).filter((m) => m.visible).length;
+    const cur = renderer.getStep();
+    if (e.key === 'ArrowRight' && cur < total - 1) renderer.setStep(cur + 1);
+    if (e.key === 'ArrowLeft' && cur > 0) renderer.setStep(cur - 1);
+  });
+})();
+</script>
+</body>
+</html>

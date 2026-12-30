@@ -286,16 +286,21 @@
       `;
     }
 
+    function isJobCard() {
+      return String(cardData?.personaId || '').startsWith('job') || cardData?.profile?.category === 'job';
+    }
+
     function renderBiz() {
       const p = cardData.profile || {};
       const svcs = p.services || [];
       const tl = p.timeline || [];
       const tags = p.tags || [];
+      const job = isJobCard();
       return `
         ${renderKpiBlock()}
         ${renderRadarBlock()}
         <div class="section-card">
-          <div class="card-hd"><span>${cardData.personaId === 'job' ? '核心擅长' : '主营业务'}</span><span class="card-hd-sub">${esc(p.city)}</span></div>
+          <div class="card-hd"><span>${job ? '核心擅长' : '主营业务'}</span><span class="card-hd-sub">${esc(p.city)}</span></div>
           ${svcs.map((s, i) => `
             <div class="svc-row">
               <div class="svc-num">0${i + 1}</div>
@@ -304,7 +309,7 @@
           `).join('')}
         </div>
         <div class="section-card">
-          <div class="card-hd"><span>${cardData.personaId === 'job' ? '工作履历' : '从业经历'}</span></div>
+          <div class="card-hd"><span>${job ? '工作履历' : '从业经历'}</span></div>
           <div class="timeline">
             ${tl.map((t) => `
               <div class="tl-item"><span class="tl-dot"></span><div class="tl-year">${esc(t.y)}</div><div class="tl-text">${esc(t.txt)}</div></div>
@@ -456,7 +461,7 @@
           <div class="card-hd"><span>联系方式</span></div>
           ${renderContactRows()}
           <button class="save-vcf-btn" data-act="vcard" type="button">保存到手机通讯录</button>
-          ${cardData.personaId === 'job' ? `<button class="save-vcf-btn" style="margin-top:7px;" data-act="print-resume" type="button">查看 / 导出 A4 正式单页简历</button>` : ''}
+          ${isJobCard() ? `<button class="save-vcf-btn" style="margin-top:7px;" data-act="print-resume" type="button">查看 / 导出 A4 正式单页简历</button>` : ''}
         </div>
         ${renderOptionalTool()}
       `;

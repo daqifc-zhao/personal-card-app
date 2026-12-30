@@ -6,7 +6,7 @@ const config = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const ai = require('./ai');
-const { PRESETS } = require('./presets');
+const { CATEGORIES, PRESETS } = require('./presets');
 
 const MIME_MAP = {
   '.html': 'text/html; charset=utf-8',
@@ -170,7 +170,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (method === 'GET' && pathname === '/api/presets') {
-      return sendJson(res, 200, { presets: PRESETS });
+      return sendJson(res, 200, { categories: CATEGORIES, presets: PRESETS });
     }
 
     // ---------------- Auth API ----------------
@@ -199,9 +199,12 @@ const server = http.createServer(async (req, res) => {
       }
 
       const user = db.createUser({ account, password, displayName: displayName || account });
-      const firstCard = db.createCard({ userId: user.id, presetId: body.presetId || 'job', title: `${user.displayName}的名片` });
+      let firstCard = null;
+      if (!body.skipStarterCard && body.presetId) {
+        firstCard = db.createCard({ userId: user.id, presetId: body.presetId, title: `${user.displayName}的名片` });
+      }
       const token = auth.signToken({ uid: user.id, account: user.account });
-      return sendJson(res, 201, { user, token, firstCard }, { 'Set-Cookie': auth.buildSessionCookie(token) });
+      return sendJson(res, 201, { user, token, firstCard, needsOnboarding: !firstCard }, { 'Set-Cookie': auth.buildSessionCookie(token) });
     }
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await readJsonBody(req);

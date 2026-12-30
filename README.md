@@ -90,7 +90,7 @@ D:\personal-card-app\
 │   ├── server.js          # HTTP 服务、REST API、图片魔数校验上传、/c/:slug SSR 渲染
 │   ├── db.js              # SQLite (WAL) 数据层（users / cards / card_events）
 │   ├── auth.js            # scrypt 加盐密码哈希 + HMAC-SHA256 会话签名（支持 Cookie & Bearer）
-│   ├── presets.js         # 5 大行业场景纯 JSON 模板（含求职交互简历）
+│   ├── presets.js         # 6 大类 19 套细分行业纯 JSON 模板（含全屏行业向导与 18 张场景示范图）
 │   ├── ai.js              # 旧简历/大白话整理（LLM/本地双引擎）+ 本人私有提词卡 + 精修槽位
 │   └── config.js          # .env 加载、持久化密钥、局域网 IP 自动探测
 ├── public/

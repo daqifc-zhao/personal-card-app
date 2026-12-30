@@ -22,7 +22,7 @@
       </div>
     </div>
 
-    <p class="auth-sub">上传照片、填好介绍，即刻生成永久二维码链接。客户微信扫一扫直接浏览，无需下载任何 App。</p>
+    <p class="auth-sub">内置 6 大类 19 套细分行业模板。注册后先选所属行业，系统自动填好 80% 骨架，改完姓名与联系方式即可扫码使用。</p>
 
     <div class="auth-tabs">
       <button class="auth-tab active" id="authTabLogin" type="button" onclick="switchAuthTab('login')">登录</button>
@@ -43,18 +43,8 @@
 
       <div id="regExtraFields" class="hidden">
         <div class="field">
-          <label>你的称呼（选填）</label>
+          <label>你的真实称呼（选填，将自动填入新名片）</label>
           <input class="input" id="authDisplayName" placeholder="例如 陈敏" />
-        </div>
-        <div class="field">
-          <label>先选一个起步模板</label>
-          <select class="select" id="authPreset">
-            <option value="job">求职交互简历（战绩明细 + 能力雷达）</option>
-            <option value="designer">室内设计师（作品案例 + 预算参考）</option>
-            <option value="store">实体门店店长（到店体验券 + 产品）</option>
-            <option value="advisor">企业财税顾问（常见问答 + 案例）</option>
-            <option value="factory">包装源头工厂（样品申领 + 报价）</option>
-          </select>
         </div>
         <div class="field hidden" id="inviteField">
           <label>公测邀请码（必填）</label>
@@ -72,6 +62,44 @@
   </div>
 </section>
 
+<!-- ==================== Full-Screen Industry & Scene Wizard ==================== -->
+<section class="wizard-overlay" id="industryWizard" aria-label="选择行业模板">
+  <div class="wizard-header">
+    <div class="wizard-head-inner">
+      <div class="wizard-top-row">
+        <div>
+          <h2 class="wizard-title" id="wizardTitle">选择你的行业与使用场景</h2>
+          <p class="wizard-desc" id="wizardDesc">选好模板后系统自动带出该行业的业务、案例、联系工具与后台提词，只需修改你的个人信息即可发布。</p>
+        </div>
+        <button class="btn" id="wizardCloseBtn" type="button" onclick="closeIndustryWizard()">返回工作台</button>
+      </div>
+
+      <div class="wizard-controls-row">
+        <div class="wizard-search-wrap">
+          <svg class="wizard-search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input class="wizard-search" id="wizardSearch" placeholder="搜索行业或岗位（如：服装、美业、房产、汽车、律师、程序员、批发...）" oninput="onWizardSearch(this.value)" />
+        </div>
+
+        <label class="wizard-keep-bar hidden" id="wizardKeepBar">
+          <input type="checkbox" id="wizardKeepPersonal" checked />
+          <span>保留我已填好的姓名、电话、微信与已上传的照片 / 微信二维码</span>
+        </label>
+
+        <div class="wizard-name-wrap hidden" id="wizardNameWrap">
+          <span>名片备注名</span>
+          <input class="wizard-name-input" id="wizardCardTitle" placeholder="选填，如：给B端客户用" />
+        </div>
+      </div>
+
+      <div class="wizard-cats" id="wizardCats"></div>
+    </div>
+  </div>
+
+  <div class="wizard-body">
+    <div class="wizard-body-inner" id="wizardGridHost"></div>
+  </div>
+</section>
+
 <!-- ==================== Studio View ==================== -->
 <div id="studioView" class="hidden">
   <header class="topbar">
@@ -82,7 +110,7 @@
       <span class="brand-title">电子名片</span>
       <div class="card-switcher">
         <select class="card-select" id="cardSelect" onchange="selectCardById(this.value)" aria-label="切换名片"></select>
-        <button class="btn btn-sm" type="button" onclick="openNewCardModal()">+ 新建</button>
+        <button class="btn btn-sm" type="button" onclick="openIndustryWizard('create')">+ 新建</button>
       </div>
       <div class="stats-pill" id="statsPill" title="该名片公开链接的真实扫码访问统计">
         <span>浏览 <b id="statTotal">0</b></span>
@@ -147,21 +175,36 @@
         <!-- TAB 1: Style -->
         <section class="tab-panel active" id="panel-style">
           <div class="sec">
-            <div class="sec-head"><span class="sec-title">1. 套用行业场景模板</span><span class="sec-hint">会覆盖当前文案</span></div>
-            <div class="grid-2" id="personaGrid"></div>
+            <div class="sec-head">
+              <span class="sec-title">1. 当前行业模板</span>
+              <span class="sec-hint">共 6 大类 19 套</span>
+            </div>
+            <div class="tpl-summary-card">
+              <img class="tpl-summary-thumb" id="curTplThumb" alt="当前行业模板" />
+              <div class="tpl-summary-meta">
+                <div class="tpl-summary-cat" id="curTplCat">行业场景</div>
+                <div class="tpl-summary-name" id="curTplName">加载中...</div>
+                <div class="tpl-summary-sub" id="curTplSub"></div>
+              </div>
+              <button class="btn btn-primary btn-sm" type="button" onclick="openIndustryWizard('switch')">换行业模板</button>
+            </div>
           </div>
+
           <div class="sec">
             <div class="sec-head"><span class="sec-title">2. 封面构图</span></div>
             <div class="grid-3" id="coverModeRow"></div>
           </div>
+
           <div class="sec">
             <div class="sec-head"><span class="sec-title">3. 配色风格（4 套干净亮色）</span></div>
             <div class="grid-2" id="skinGrid"></div>
           </div>
+
           <div class="sec">
             <div class="sec-head"><span class="sec-title">4. 浏览方式</span></div>
             <div class="grid-3" id="fwRow"></div>
           </div>
+
           <div class="sec">
             <div class="sec-head"><span class="sec-title">5. 联系页可选小工具（单选 1 个或关闭）</span></div>
             <div class="grid-2" id="toolGrid"></div>
@@ -244,45 +287,96 @@
           </div>
         </section>
 
-        <!-- TAB 3: Content -->
+        <!-- TAB 3: Tiered Content Editor -->
         <section class="tab-panel" id="panel-content">
-          <div class="sec">
-            <div class="sec-head"><span class="sec-title">基本信息</span></div>
+          <div class="core-card">
+            <div class="sec-head" style="margin-bottom:10px;">
+              <span class="sec-title">只需改这 6 项就能直接发布</span>
+              <span class="core-badge">核心必填</span>
+            </div>
             <div class="grid-2">
               <div class="field"><label>姓名</label><input class="input" id="f_name" oninput="setProfileField('name',this.value)" /></div>
               <div class="field"><label>职位 / 身份</label><input class="input" id="f_role" oninput="setProfileField('role',this.value)" /></div>
             </div>
             <div class="grid-2">
               <div class="field"><label>公司 / 门店</label><input class="input" id="f_org" oninput="setProfileField('org',this.value)" /></div>
-              <div class="field"><label>所在城市 / 年限</label><input class="input" id="f_city" oninput="setProfileField('city',this.value)" /></div>
+              <div class="field"><label>城市 / 从业年限</label><input class="input" id="f_city" oninput="setProfileField('city',this.value)" /></div>
             </div>
-            <div class="field"><label>一句话介绍</label><textarea class="textarea" id="f_bio" oninput="setProfileField('bio',this.value)"></textarea></div>
-          </div>
-
-          <div class="sec">
-            <div class="sec-head"><span class="sec-title">联系方式与地址</span></div>
             <div class="grid-2">
               <div class="field"><label>手机号</label><input class="input" id="f_phone" oninput="setProfileField('phone',this.value)" /></div>
               <div class="field"><label>微信号</label><input class="input" id="f_wechat" oninput="setProfileField('wechat',this.value)" /></div>
             </div>
-            <div class="field"><label>地址 / 期望城市</label><input class="input" id="f_addr" oninput="setProfileField('address',this.value)" /></div>
-            <div class="field"><label>通讯录隐藏备注（写入 .vcf，不展示在页面）</label><input class="input" id="f_kw" oninput="setProfileField('vcardNote',this.value)" /></div>
+            <div class="field" style="margin-bottom:6px;">
+              <label>一句话介绍</label>
+              <textarea class="textarea" id="f_bio" oninput="setProfileField('bio',this.value)"></textarea>
+            </div>
+            <div style="display:flex; align-items:center; justify-content:space-between; font-size:11.5px; color:var(--st-muted); padding-top:4px;">
+              <span>模板已按你的行业填好其余内容</span>
+              <button class="auth-link" style="font-size:11.5px;" type="button" onclick="switchTab('photo')">去换头像 / 传微信码 →</button>
+            </div>
           </div>
 
-          <div class="sec">
-            <div class="sec-head"><span class="sec-title">核心业务 / 擅长方向</span></div>
-            <div id="svcEditor"></div>
-          </div>
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>地址与通讯录备注 <span class="acc-sub">· 选填微调</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body">
+              <div class="field"><label>详细地址 / 期望城市</label><input class="input" id="f_addr" oninput="setProfileField('address',this.value)" /></div>
+              <div class="field" style="margin-bottom:0;"><label>通讯录隐藏备注（写入 .vcf，不展示在页面）</label><input class="input" id="f_kw" oninput="setProfileField('vcardNote',this.value)" /></div>
+            </div>
+          </details>
 
-          <div class="sec">
-            <div class="sec-head"><span class="sec-title">作品 / 项目实拍（每张可独立换图）</span></div>
-            <div id="workEditor"></div>
-          </div>
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>主营业务 / 核心擅长 <span class="acc-sub">· 3 项</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body"><div id="svcEditor"></div></div>
+          </details>
 
-          <div class="sec">
-            <div class="sec-head"><span class="sec-title">核心实绩卡（开启战绩卡后显示）</span></div>
-            <div id="kpiEditor"></div>
-          </div>
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>作品 / 产品 / 案例实拍 <span class="acc-sub">· 支持单独换图</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body">
+              <div class="field"><label>板块标题</label><input class="input" id="f_worksTitle" oninput="setProfileField('worksTitle',this.value)" /></div>
+              <div id="workEditor"></div>
+              <div class="field"><label>客户 / 同事好评原话</label><input class="input" id="f_review" oninput="setProfileField('review',this.value)" /></div>
+              <div class="field" style="margin-bottom:0;"><label>评价人署名</label><input class="input" id="f_reviewBy" oninput="setProfileField('reviewBy',this.value)" /></div>
+            </div>
+          </details>
+
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>从业经历与底部标签 <span class="acc-sub">· 履历时间线</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body">
+              <div id="timelineEditor"></div>
+              <div class="field" style="margin-bottom:0;">
+                <label>底部资质/特色标签（用中文逗号或空格隔开）</label>
+                <input class="input" id="f_tags" oninput="setTagsField(this.value)" />
+              </div>
+            </div>
+          </details>
+
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>核心实绩数字卡 <span class="acc-sub">· 开启战绩卡后展示</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body"><div id="kpiEditor"></div></div>
+          </details>
+
+          <details class="acc-box">
+            <summary class="acc-sum">
+              <div>联系页小工具文字自定义 <span class="acc-sub" id="toolEditSub">· 按当前所选工具</span></div>
+              <svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="acc-body"><div id="toolContentEditor"></div></div>
+          </details>
         </section>
 
         <!-- TAB 4: Layout & Publishing -->
@@ -313,7 +407,7 @@
               <button class="toggle" id="kpiToggle" type="button" onclick="toggleFeature('showKpi')"></button>
               <div>
                 <div style="font-size:12.5px; font-weight:700;">4 张可点明细战绩卡</div>
-                <div style="font-size:11px; color:var(--st-muted);">点击数字展开真实依据（求职 / 运营 / 顾问推荐）</div>
+                <div style="font-size:11px; color:var(--st-muted);">点击数字展开真实依据（求职 / 顾问 / 销售推荐）</div>
               </div>
               <span></span>
             </div>
@@ -369,31 +463,6 @@
 </div>
 
 <!-- ==================== Modals ==================== -->
-<!-- Create New Card Modal -->
-<div class="modal-mask" id="newCardModal" onclick="if(event.target===this) closeModal('newCardModal')">
-  <div class="modal-card" style="width:min(440px,100%);">
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
-      <div style="font-size:15.5px; font-weight:700;">新建一张电子名片</div>
-      <button class="icon-btn" type="button" onclick="closeModal('newCardModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-    </div>
-    <div class="field">
-      <label>名片名称（方便多张名片区分）</label>
-      <input class="input" id="newCardTitle" placeholder="例如：给B端客户的工厂名片" />
-    </div>
-    <div class="field">
-      <label>起步模板</label>
-      <select class="select" id="newCardPreset">
-        <option value="job">求职交互简历</option>
-        <option value="designer">室内设计师</option>
-        <option value="store">实体门店店长</option>
-        <option value="advisor">企业财税顾问</option>
-        <option value="factory">包装源头工厂</option>
-      </select>
-    </div>
-    <button class="btn btn-primary" style="width:100%; padding:9px;" type="button" onclick="createNewCard()">立即创建</button>
-  </div>
-</div>
-
 <!-- Owner-Only Private Teleprompter Modal -->
 <div class="modal-mask" id="promptModal" onclick="if(event.target===this) closeModal('promptModal')">
   <div class="modal-card">

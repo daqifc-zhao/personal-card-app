@@ -1,4 +1,4 @@
-/* Studio Workbench Application Logic */
+/* Studio Workbench Application Logic — 6-Category 19-Template Industry Wizard + Tiered Editor */
 const SKINS = [
   { id: 'warm', name: '暖白米纸', sub: '温润耐看 · 墨绿', bg: '#F9F7F2', accent: '#1F5D4B' },
   { id: 'pure', name: '极简纯白', sub: '干净利落 · 商务蓝', bg: '#F5F6F8', accent: '#2563EB' },
@@ -57,10 +57,11 @@ const { esc, escA } = window.CardRenderer;
 
 const app = {
   sysInfo: { shareBaseUrl: window.location.origin, inviteRequired: false, aiTextEnabled: false, aiImageEnabled: false },
+  categories: [],
   presets: {},
   user: null,
   cards: [],
-  currentCard: null, // { id, slug, title, isPublished, data, stats }
+  currentCard: null,
   authMode: 'login',
   viewMode: 'studio',
   isDirty: false,
@@ -68,6 +69,13 @@ const app = {
   promptTab: 'oneMin',
   promptData: null,
   pendingDraft: null,
+  wizard: {
+    open: false,
+    mode: 'onboarding', // 'onboarding' | 'create' | 'switch'
+    catId: 'all',
+    query: '',
+    busy: false,
+  },
   photo: {
     rawImg: null,
     isCustom: false,
@@ -142,6 +150,7 @@ async function init() {
       api('/api/auth/me'),
     ]);
     app.sysInfo = info;
+    app.categories = presetRes.categories || [];
     app.presets = presetRes.presets || {};
     document.getElementById('inviteField').classList.toggle('hidden', !info.inviteRequired);
     document.getElementById('slugPrefix').textContent = `${info.shareBaseUrl.replace(/^https?:\/\//, '')}/c/`;
@@ -165,6 +174,7 @@ async function init() {
 }
 
 function showAuthView() {
+  closeIndustryWizard(true);
   document.getElementById('authView').classList.remove('hidden');
   document.getElementById('studioView').classList.add('hidden');
 }
@@ -174,7 +184,7 @@ function switchAuthTab(mode) {
   document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
   document.getElementById('authTabReg').classList.toggle('active', mode === 'register');
   document.getElementById('regExtraFields').classList.toggle('hidden', mode !== 'register');
-  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登录进入工作台' : '注册并生成我的首张名片';
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登录进入工作台' : '注册并选择我的行业模板';
   document.getElementById('authErr').classList.add('hidden');
 }
 
@@ -201,12 +211,11 @@ async function submitAuth(e) {
           account,
           password,
           displayName: document.getElementById('authDisplayName').value.trim(),
-          presetId: document.getElementById('authPreset').value,
           inviteCode: document.getElementById('authInvite').value.trim(),
+          skipStarterCard: true,
         }),
       });
       app.user = res.user;
-      showToast('注册成功，已为你准备好起步名片');
     }
     await enterStudio();
   } catch (err) {
@@ -234,18 +243,205 @@ async function logout() {
 }
 
 /* =========================================================================
-   Studio Data Lifecycle
+   Studio Data Lifecycle & Full-Screen Industry Wizard
    ========================================================================= */
 async function enterStudio() {
   document.getElementById('authView').classList.add('hidden');
-  document.getElementById('studioView').classList.remove('hidden');
   const res = await api('/api/cards');
   app.cards = res.cards || [];
+
+  // Only show full-screen Industry Wizard automatically for brand-new empty accounts
   if (!app.cards.length) {
-    const created = await api('/api/cards', { method: 'POST', body: JSON.stringify({ presetId: 'job' }) });
-    app.cards = [created.card];
+    document.getElementById('studioView').classList.add('hidden');
+    openIndustryWizard('onboarding');
+    return;
   }
+
+  document.getElementById('studioView').classList.remove('hidden');
   loadCardIntoEditor(app.cards[0]);
+}
+
+function openIndustryWizard(mode = 'switch') {
+  app.wizard.mode = mode;
+  app.wizard.catId = 'all';
+  app.wizard.query = '';
+  app.wizard.open = true;
+  app.wizard.busy = false;
+
+  const isOnboarding = mode === 'onboarding';
+  const isSwitch = mode === 'switch';
+  const isCreate = mode === 'create';
+
+  document.getElementById('wizardTitle').textContent = isOnboarding
+    ? '第一步：选择你的行业与使用场景'
+    : isCreate
+      ? '新建名片 · 选择行业模板'
+      : '更换行业模板（6 大类 19 套行业方案）';
+  document.getElementById('wizardDesc').textContent = isSwitch
+    ? '选一个更贴合你行业的模板，默认保留你已填的姓名、电话、微信与上传照片，只替换行业业务与案例骨架。'
+    : '选定行业后系统自动填好 80% 贴合该行业的业务、案例、联系小工具与后台提词，进去只需微调个人信息即可发布。';
+
+  document.getElementById('wizardCloseBtn').classList.toggle('hidden', isOnboarding);
+  document.getElementById('wizardKeepBar').classList.toggle('hidden', !isSwitch);
+  document.getElementById('wizardNameWrap').classList.toggle('hidden', !isCreate);
+  document.getElementById('wizardKeepPersonal').checked = true;
+  document.getElementById('wizardCardTitle').value = '';
+  document.getElementById('wizardSearch').value = '';
+
+  renderWizardContent();
+  document.getElementById('industryWizard').classList.add('open');
+}
+
+function closeIndustryWizard(force = false) {
+  if (!force && app.wizard.mode === 'onboarding' && !app.cards.length) return;
+  app.wizard.open = false;
+  document.getElementById('industryWizard').classList.remove('open');
+}
+
+function onWizardSearch(val) {
+  app.wizard.query = String(val || '').trim().toLowerCase();
+  renderWizardContent();
+}
+
+function setWizardCategory(catId) {
+  app.wizard.catId = catId;
+  renderWizardContent();
+}
+
+function renderWizardContent() {
+  const allPresets = Object.values(app.presets);
+  const q = app.wizard.query;
+
+  // Render category tabs
+  const catsEl = document.getElementById('wizardCats');
+  catsEl.innerHTML = [
+    `<button class="wizard-cat-btn ${app.wizard.catId === 'all' ? 'active' : ''}" type="button" onclick="setWizardCategory('all')">全部行业 (${allPresets.length})</button>`,
+    ...app.categories.map((cat) => {
+      const cnt = allPresets.filter((p) => p.category === cat.id).length;
+      return `<button class="wizard-cat-btn ${app.wizard.catId === cat.id ? 'active' : ''}" type="button" onclick="setWizardCategory('${cat.id}')">${esc(cat.name)} (${cnt})</button>`;
+    }),
+  ].join('');
+
+  // Filter presets
+  const matches = (p) => {
+    if (!q && app.wizard.catId !== 'all' && p.category !== app.wizard.catId) return false;
+    if (!q) return true;
+    const hay = [p.label, p.sub, p.role, ...(p.keywords || []), ...(p.highlights || [])].join(' ').toLowerCase();
+    return hay.includes(q);
+  };
+
+  const curId = app.wizard.mode === 'switch' ? app.currentCard?.data?.personaId : null;
+  const host = document.getElementById('wizardGridHost');
+
+  const renderCard = (p) => {
+    const isCur = curId === p.id;
+    const ctaText = app.wizard.mode === 'switch' ? (isCur ? '当前使用 · 重新应用 →' : '切换到此模板 →') : '选用此模板起步 →';
+    return `
+      <button class="tpl-card ${isCur ? 'current' : ''}" type="button" onclick="selectWizardTemplate('${p.id}')">
+        <div class="tpl-cover">
+          <img src="${escA(p.bannerUrl || '/demo/office.jpg')}" alt="${escA(p.label)}" loading="lazy" />
+          <div class="tpl-cover-badges">
+            ${p.badge ? `<span class="tpl-pill-hot">${esc(p.badge)}</span>` : '<span></span>'}
+            ${isCur ? `<span class="tpl-pill-cur">当前模板</span>` : ''}
+          </div>
+        </div>
+        <div class="tpl-card-body">
+          <div class="tpl-card-title">${esc(p.label)}</div>
+          <div class="tpl-card-sub">${esc(p.sub)}</div>
+          <div class="tpl-chips">
+            ${(p.highlights || []).map((h) => `<span class="tpl-chip">${esc(h)}</span>`).join('')}
+          </div>
+          <div class="tpl-card-foot">
+            <span class="tpl-card-sample">示例：${esc(p.name)} · ${esc(p.role)}</span>
+            <span class="tpl-card-cta">${ctaText}</span>
+          </div>
+        </div>
+      </button>
+    `;
+  };
+
+  if (q) {
+    const list = allPresets.filter(matches);
+    if (!list.length) {
+      host.innerHTML = `
+        <div style="text-align:center; padding:44px 16px;">
+          <div style="font-size:15px; font-weight:700; margin-bottom:6px;">没搜到“${esc(q)}”对应的细分模板</div>
+          <div style="font-size:12.5px; color:var(--st-muted); margin-bottom:14px;">可以直接选用「通用极简名片」，再用顶部「大白话一键整理」30 秒生成你的专属内容。</div>
+          <button class="btn btn-primary" type="button" onclick="selectWizardTemplate('minimal_blank')">使用通用极简名片起步 →</button>
+        </div>
+      `;
+      return;
+    }
+    host.innerHTML = `
+      <div class="wizard-cat-heading"><h3>搜索结果</h3><span>共找到 ${list.length} 套匹配模板</span></div>
+      <div class="wizard-grid">${list.map(renderCard).join('')}</div>
+    `;
+    return;
+  }
+
+  const visibleCats = app.wizard.catId === 'all'
+    ? app.categories
+    : app.categories.filter((c) => c.id === app.wizard.catId);
+
+  host.innerHTML = visibleCats.map((cat) => {
+    const list = allPresets.filter((p) => p.category === cat.id);
+    if (!list.length) return '';
+    return `
+      <div class="wizard-cat-heading">
+        <h3>${esc(cat.name)}</h3>
+        <span>${esc(cat.desc)}</span>
+      </div>
+      <div class="wizard-grid">${list.map(renderCard).join('')}</div>
+    `;
+  }).join('');
+}
+
+async function selectWizardTemplate(presetId) {
+  if (app.wizard.busy) return;
+  const tpl = app.presets[presetId];
+  if (!tpl) return;
+
+  if (app.wizard.mode === 'onboarding' || app.wizard.mode === 'create') {
+    app.wizard.busy = true;
+    try {
+      const customTitle = document.getElementById('wizardCardTitle').value.trim();
+      const userName = (app.user?.display_name || app.user?.displayName || '').trim();
+      const defaultTitle = customTitle || (userName && userName !== app.user?.account ? `${userName} · ${tpl.label}` : `${tpl.label}名片`);
+
+      const res = await api('/api/cards', {
+        method: 'POST',
+        body: JSON.stringify({ presetId, title: defaultTitle }),
+      });
+
+      const created = res.card;
+      // Pre-fill new user's real displayName if they entered a Chinese name during registration
+      if (app.wizard.mode === 'onboarding' && userName && /^[\u4e00-\u9fa5]{2,4}$/.test(userName)) {
+        created.data.profile.name = userName;
+        await api(`/api/cards/${encodeURIComponent(created.id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ data: created.data }),
+        }).catch(() => {});
+      }
+
+      app.cards.unshift(created);
+      closeIndustryWizard(true);
+      document.getElementById('studioView').classList.remove('hidden');
+      loadCardIntoEditor(created);
+      // Direct beginners straight to "填写信息" tab so they can immediately tweak the 6 core fields!
+      switchTab('content');
+      showToast(`已生成「${tpl.label}」名片，只需修改左侧核心 6 项即可发布`);
+    } catch (err) {
+      showToast(`创建失败：${err.message}`);
+    } finally {
+      app.wizard.busy = false;
+    }
+    return;
+  }
+
+  // Switch mode: update current card with optional personal-info preservation
+  const keepPersonal = document.getElementById('wizardKeepPersonal').checked;
+  applyPersonaTemplate(presetId, keepPersonal);
+  closeIndustryWizard(true);
 }
 
 function renderCardSelector() {
@@ -282,7 +478,6 @@ async function saveCurrentCard(silent = false) {
   markDirty(app.isDirty);
 
   try {
-    // If user uploaded or retouched portrait via Canvas, upload JPEG file first so SQLite never stores bloated base64
     if (app.photo.dirtyUpload && app.photo.processedUrl.startsWith('data:image/')) {
       const up = await api('/api/upload', {
         method: 'POST',
@@ -319,28 +514,6 @@ async function saveCurrentCard(silent = false) {
     markDirty(true);
     showToast(`保存失败：${err.message}`);
     return false;
-  }
-}
-
-function openNewCardModal() {
-  document.getElementById('newCardTitle').value = '';
-  document.getElementById('newCardModal').classList.add('open');
-}
-
-async function createNewCard() {
-  const title = document.getElementById('newCardTitle').value.trim();
-  const presetId = document.getElementById('newCardPreset').value;
-  try {
-    const res = await api('/api/cards', {
-      method: 'POST',
-      body: JSON.stringify({ presetId, title: title || undefined }),
-    });
-    app.cards.unshift(res.card);
-    closeModal('newCardModal');
-    loadCardIntoEditor(res.card);
-    showToast('新名片已创建');
-  } catch (err) {
-    showToast(`创建失败：${err.message}`);
   }
 }
 
@@ -645,18 +818,19 @@ async function triggerCloudRetouch() {
 }
 
 /* =========================================================================
-   Controls & Editor Binding
+   Controls & Tiered Form Editor
    ========================================================================= */
 function renderAllControls() {
   if (!app.currentCard) return;
   const d = app.currentCard.data;
 
-  document.getElementById('personaGrid').innerHTML = Object.values(app.presets).map((p) => `
-    <button class="opt-card ${d.personaId === p.id ? 'active' : ''}" type="button" onclick="applyPersonaTemplate('${p.id}')">
-      <div class="opt-name"><span>${esc(p.label)}</span>${p.badge ? `<span class="opt-badge">${esc(p.badge)}</span>` : ''}</div>
-      <div class="opt-sub">${esc(p.sub)}</div>
-    </button>
-  `).join('');
+  // Tab 1: Current Template Summary Card
+  const tpl = app.presets[d.personaId] || app.presets.minimal_blank || Object.values(app.presets)[0];
+  const cat = app.categories.find((c) => c.id === tpl?.category);
+  document.getElementById('curTplThumb').src = tpl?.bannerUrl || d.profile?.bannerUrl || '/demo/office.jpg';
+  document.getElementById('curTplCat').textContent = cat ? cat.name : '行业模板';
+  document.getElementById('curTplName').textContent = tpl ? tpl.label : '自定义模板';
+  document.getElementById('curTplSub').textContent = tpl ? tpl.sub : '';
 
   document.getElementById('coverModeRow').innerHTML = COVER_MODES.map((m) => `
     <button class="opt-card ${d.coverMode === m.id ? 'active' : ''}" style="text-align:center;" type="button" onclick="setCardOption('coverMode','${m.id}',0)">
@@ -746,7 +920,8 @@ function renderLayoutList() {
 }
 
 function syncTextInputs() {
-  const p = app.currentCard.data.profile;
+  const d = app.currentCard.data;
+  const p = d.profile;
   document.getElementById('f_name').value = p.name || '';
   document.getElementById('f_role').value = p.role || '';
   document.getElementById('f_org').value = p.org || '';
@@ -756,6 +931,10 @@ function syncTextInputs() {
   document.getElementById('f_wechat').value = p.wechat || '';
   document.getElementById('f_addr').value = p.address || '';
   document.getElementById('f_kw').value = p.vcardNote || '';
+  document.getElementById('f_worksTitle').value = p.worksTitle || '';
+  document.getElementById('f_review').value = p.review || '';
+  document.getElementById('f_reviewBy').value = p.reviewBy || '';
+  document.getElementById('f_tags').value = (p.tags || []).join('，');
 
   document.getElementById('svcEditor').innerHTML = (p.services || []).map((s, i) => `
     <div class="item-box">
@@ -778,6 +957,13 @@ function syncTextInputs() {
     </div>
   `).join('');
 
+  document.getElementById('timelineEditor').innerHTML = (p.timeline || []).map((t, i) => `
+    <div class="item-box">
+      <input class="input" style="margin-bottom:5px;" value="${escA(t.y)}" placeholder="时间段如 2021 – 至今" oninput="setArrField('timeline',${i},'y',this.value)" />
+      <input class="input" value="${escA(t.txt)}" placeholder="经历描述" oninput="setArrField('timeline',${i},'txt',this.value)" />
+    </div>
+  `).join('');
+
   document.getElementById('kpiEditor').innerHTML = (p.kpis || []).map((k, i) => `
     <div class="item-box">
       <div class="grid-2" style="margin-bottom:5px;">
@@ -787,6 +973,68 @@ function syncTextInputs() {
       <input class="input" value="${escA(k.d)}" placeholder="点击数字后展开的真实明细依据" oninput="setArrField('kpis',${i},'d',this.value)" />
     </div>
   `).join('');
+
+  renderToolContentEditor();
+}
+
+function renderToolContentEditor() {
+  const d = app.currentCard.data;
+  const p = d.profile;
+  const toolSpec = TOOLS.find((t) => t.id === d.toolType);
+  document.getElementById('toolEditSub').textContent = `· 当前：${toolSpec ? toolSpec.name : '未启用'}`;
+  const host = document.getElementById('toolContentEditor');
+
+  if (d.toolType === 'none') {
+    host.innerHTML = '<div class="note-box" style="margin:4px 0 0;">当前联系页未启用工具；如需体验券、预约、FAQ 或报价参考，请在「样式与模板」开启。</div>';
+    return;
+  }
+  if (d.toolType === 'coupon' && p.coupon) {
+    host.innerHTML = `
+      <div class="field"><label>体验券标题</label><input class="input" value="${escA(p.coupon.title)}" oninput="setNestedField('coupon','title',this.value)" /></div>
+      <div class="field"><label>使用说明</label><input class="input" value="${escA(p.coupon.desc)}" oninput="setNestedField('coupon','desc',this.value)" /></div>
+      <div class="grid-2">
+        <div class="field" style="margin-bottom:0;"><label>核销券码</label><input class="input" value="${escA(p.coupon.code)}" oninput="setNestedField('coupon','code',this.value)" /></div>
+        <div class="field" style="margin-bottom:0;"><label>小字备注</label><input class="input" value="${escA(p.coupon.note)}" oninput="setNestedField('coupon','note',this.value)" /></div>
+      </div>
+    `;
+    return;
+  }
+  if (d.toolType === 'faq' && Array.isArray(p.faqs)) {
+    host.innerHTML = p.faqs.map((f, i) => `
+      <div class="item-box">
+        <input class="input" style="margin-bottom:5px;" value="${escA(f.q)}" placeholder="常见提问 ${i + 1}" oninput="setArrField('faqs',${i},'q',this.value)" />
+        <textarea class="textarea" style="min-height:46px;" placeholder="坦诚回答" oninput="setArrField('faqs',${i},'a',this.value)">${esc(f.a)}</textarea>
+      </div>
+    `).join('');
+    return;
+  }
+  if (d.toolType === 'booking' && p.booking) {
+    host.innerHTML = `
+      <div class="field"><label>预约卡片标题</label><input class="input" value="${escA(p.booking.title)}" oninput="setNestedField('booking','title',this.value)" /></div>
+      ${(p.booking.slots || []).map((s, i) => `
+        <div class="grid-2" style="margin-bottom:6px;">
+          <input class="input" value="${escA(s[0])}" placeholder="日期如 本周五" oninput="setBookingSlot(${i},0,this.value)" />
+          <input class="input" value="${escA(s[1])}" placeholder="方式如 15:00 语音" oninput="setBookingSlot(${i},1,this.value)" />
+        </div>
+      `).join('')}
+    `;
+    return;
+  }
+  if (d.toolType === 'calc' && p.calc) {
+    host.innerHTML = `
+      <div class="field"><label>工具标题</label><input class="input" value="${escA(p.calc.title)}" oninput="setNestedField('calc','title',this.value)" /></div>
+      <div class="field" style="margin-bottom:0;"><label>底部引导按钮文字</label><input class="input" value="${escA(p.calc.btn)}" oninput="setNestedField('calc','btn',this.value)" /></div>
+    `;
+    return;
+  }
+  if (d.toolType === 'sample' && p.sample) {
+    host.innerHTML = `
+      <div class="field"><label>申领单标题</label><input class="input" value="${escA(p.sample.title)}" oninput="setNestedField('sample','title',this.value)" /></div>
+      <div class="field" style="margin-bottom:0;"><label>可申领样品项（中文逗号隔开）</label><input class="input" value="${escA((p.sample.items || []).join('，'))}" oninput="setSampleItems(this.value)" /></div>
+    `;
+    return;
+  }
+  host.innerHTML = '';
 }
 
 function syncQuickChips(activeStep) {
@@ -844,11 +1092,21 @@ function quickStep(i) {
   renderAllControls();
   renderLivePreview();
 }
-function applyPersonaTemplate(id) {
+
+function applyPersonaTemplate(id, keepPersonal = true) {
   const tpl = app.presets[id];
-  if (!tpl) return;
-  const keepQr = app.currentCard.data.profile.wechatQrUrl || '';
-  const keepCustomPhoto = app.currentCard.data.profile.photoUrl?.startsWith('/uploads/') ? app.currentCard.data.profile.photoUrl : '';
+  if (!tpl || !app.currentCard) return;
+
+  const oldP = app.currentCard.data.profile || {};
+  const preserved = keepPersonal ? {
+    name: oldP.name,
+    phone: oldP.phone,
+    wechat: oldP.wechat,
+    address: oldP.address,
+    wechatQrUrl: oldP.wechatQrUrl,
+    photoUrl: (oldP.photoUrl && !oldP.photoUrl.startsWith('/demo/')) ? oldP.photoUrl : null,
+  } : {};
+
   const d = app.currentCard.data;
   d.personaId = id;
   d.skin = tpl.defaultSkin || d.skin;
@@ -857,16 +1115,24 @@ function applyPersonaTemplate(id) {
   d.showKpi = Boolean(tpl.defaultShowKpi);
   d.showRadar = Boolean(tpl.defaultShowRadar);
   d.profile = JSON.parse(JSON.stringify(tpl));
-  if (keepQr) d.profile.wechatQrUrl = keepQr;
-  if (keepCustomPhoto) d.profile.photoUrl = keepCustomPhoto;
+
+  if (keepPersonal) {
+    if (preserved.name) d.profile.name = preserved.name;
+    if (preserved.phone) d.profile.phone = preserved.phone;
+    if (preserved.wechat) d.profile.wechat = preserved.wechat;
+    if (preserved.address) d.profile.address = preserved.address;
+    if (preserved.wechatQrUrl) d.profile.wechatQrUrl = preserved.wechatQrUrl;
+    if (preserved.photoUrl) d.profile.photoUrl = preserved.photoUrl;
+  }
 
   renderer.resetUi();
   markDirty(true);
   renderAllControls();
   loadPortraitImageForRetouch(d.profile.photoUrl, false);
   renderLivePreview();
-  showToast(`已套用「${tpl.label}」模板`);
+  showToast(keepPersonal ? `已切换至「${tpl.label}」（已保留你的个人联系与照片）` : `已完整套用「${tpl.label}」模板`);
 }
+
 function setProfileField(k, v) {
   app.currentCard.data.profile[k] = v;
   markDirty(true);
@@ -874,6 +1140,27 @@ function setProfileField(k, v) {
 }
 function setArrField(arrName, idx, key, val) {
   app.currentCard.data.profile[arrName][idx][key] = val;
+  markDirty(true);
+  renderLivePreview();
+}
+function setNestedField(objKey, key, val) {
+  if (!app.currentCard.data.profile[objKey]) return;
+  app.currentCard.data.profile[objKey][key] = val;
+  markDirty(true);
+  renderLivePreview();
+}
+function setBookingSlot(idx, pos, val) {
+  app.currentCard.data.profile.booking.slots[idx][pos] = val;
+  markDirty(true);
+  renderLivePreview();
+}
+function setSampleItems(raw) {
+  app.currentCard.data.profile.sample.items = String(raw || '').split(/[，,\s]+/).map((x) => x.trim()).filter(Boolean);
+  markDirty(true);
+  renderLivePreview();
+}
+function setTagsField(raw) {
+  app.currentCard.data.profile.tags = String(raw || '').split(/[，,]+/).map((x) => x.trim()).filter(Boolean);
   markDirty(true);
   renderLivePreview();
 }
@@ -1142,6 +1429,10 @@ function fallbackCopy(txt, msg) {
 }
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && app.wizard.open && app.wizard.mode !== 'onboarding') {
+    closeIndustryWizard();
+    return;
+  }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   if (!app.currentCard || app.currentCard.data.framework !== 'slides') return;
   const total = app.currentCard.data.modules.filter((m) => m.visible).length;

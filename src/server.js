@@ -177,6 +177,19 @@ const server = http.createServer(async (req, res) => {
     if (method === 'GET' && pathname === '/api/presets') {
       return sendJson(res, 200, { categories: CATEGORIES, presets: PRESETS, wizardGuides: WIZARD_GUIDES });
     }
+    if (method === 'POST' && pathname === '/api/public/generate-card') {
+      const body = await readJsonBody(req, 64 * 1024);
+      const text = String(body.text || '').trim();
+      if (text.length < 6) {
+        return sendJson(res, 400, { error: '请至少输入 6 个字说明你是做什么的（如：济南室内设计师，做了8年旧房翻新）' });
+      }
+      const result = await ai.generateCardFromPrompt(text, {
+        preferredPresetId: body.preferredPresetId,
+        hasCustomPortrait: Boolean(body.hasCustomPortrait),
+        fallbackName: body.fallbackName,
+      });
+      return sendJson(res, 200, result);
+    }
 
     // ---------------- Auth API ----------------
     if (method === 'GET' && pathname === '/api/auth/me') {
@@ -205,7 +218,14 @@ const server = http.createServer(async (req, res) => {
 
       const user = db.createUser({ account, password, displayName: displayName || account });
       let firstCard = null;
-      if (!body.skipStarterCard && body.presetId) {
+      if (body.initialCardData) {
+        firstCard = db.createCard({
+          userId: user.id,
+          presetId: body.initialCardData.personaId || body.presetId || 'minimal_blank',
+          title: body.initialCardTitle || `${body.initialCardData.profile?.name || user.displayName}的名片`,
+          data: body.initialCardData,
+        });
+      } else if (!body.skipStarterCard && body.presetId) {
         firstCard = db.createCard({ userId: user.id, presetId: body.presetId, title: `${user.displayName}的名片` });
       }
       const token = auth.signToken({ uid: user.id, account: user.account });

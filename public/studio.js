@@ -58,6 +58,14 @@ const SAMPLE_DRAFTS = {
   store: '我是做现熬鲜炖燕窝和伴手礼的，叫林燕，在苏州开了2家实体店，坚持品质第一、用心服务。复购率有70%，也给本地企业做50盒起订的节日伴手礼，支持同城冷链当天送到。电话13622334455，微信linyan_shop。',
 };
 
+const GUEST_SAMPLES = {
+  designer: '我叫王小刚，在济南做了 9 年室内设计，主做 90-160 平住宅全案和旧房翻新，完工过 110 套实景，不吃材料回扣，微信号 wangxiaogang_sj',
+  retail: '我是林晓雯，在青岛万象城开了 2 家舒适内衣与居家服实体店，从业 6 年，到店免费量体配码，15 天无忧调换，微信 linxiaowen_shop',
+  job: '我叫李明哲，在杭州做了 3 年新媒体运营，独立起号做到 5.2 万粉，单条最高 85 万播放，带来 380 条客户咨询和 62 单成交，目前在找运营主管岗位，微信 limingzhe_ec',
+  auto: '我叫赵志远，在南京做新能源汽车销售 6 年，累计交车 500 台，报价透明无隐藏金融费，支持主城上门试驾和旧车高价置换，微信 zhiyuan_car',
+  factory: '我叫周建军，在义乌开包装礼盒源头工厂 12 年，自有印刷和糊盒产线，500 套起订，3 天打实样，7 天出货，支持视频看车间，微信 zhou_packfactory',
+};
+
 const { esc, escA } = window.CardRenderer;
 
 const app = {
@@ -69,6 +77,7 @@ const app = {
   cards: [],
   currentCard: null,
   authMode: 'login',
+  authContext: 'normal', // 'normal' | 'claim_qr' | 'claim_studio'
   viewMode: 'studio',
   isDirty: false,
   saving: false,
@@ -76,9 +85,20 @@ const app = {
   promptData: null,
   pendingDraft: null,
   orgTarget: 'studio', // 'studio' | 'wizard'
+  guest: {
+    stage: 'composer', // 'composer' | 'result'
+    draft: null,
+    matchedPreset: null,
+    engine: 'local',
+    issues: [],
+    photoDataUrl: '',
+    wechatQrDataUrl: '',
+    previewStep: 0,
+    busy: false,
+  },
   wizard: {
     open: false,
-    mode: 'onboarding', // 'onboarding' | 'create' | 'switch'
+    mode: 'onboarding', // 'onboarding' | 'create' | 'switch' | 'guest_pick'
     step: 1, // 1 | 2 | 3
     catId: 'all',
     query: '',
@@ -90,7 +110,7 @@ const app = {
     tagPool: [],
     selectedTags: [],
     cardTitle: '',
-    draft: null, // full card data object being configured in Step 2 & Step 3
+    draft: null,
     previewStep: 0,
   },
   photo: {
@@ -112,6 +132,7 @@ const app = {
 
 let renderer = null;
 let wizardRenderer = null;
+let guestRenderer = null;
 let toastTimer = null;
 
 function showToast(msg) {
@@ -199,17 +220,326 @@ async function init() {
 }
 
 function showAuthView() {
+  // Guest-first landing: NEVER block new visitors with a login wall!
   closeIndustryWizard(true);
-  document.getElementById('authView').classList.remove('hidden');
+  closeAuthModal();
   document.getElementById('studioView').classList.add('hidden');
+  document.getElementById('guestView').classList.remove('hidden');
+  document.getElementById('guestLoginTopBtn').classList.toggle('hidden', Boolean(app.user));
+  document.getElementById('guestBackStudioBtn').classList.toggle('hidden', !app.user || !app.cards.length);
+  renderGuestStage();
+}
+
+function openGuestInstantCreator() {
+  app.guest.stage = 'composer';
+  app.guest.draft = null;
+  app.guest.photoDataUrl = '';
+  app.guest.wechatQrDataUrl = '';
+  document.getElementById('guestPromptInput').value = '';
+  syncGuestAttachPills();
+  document.getElementById('studioView').classList.add('hidden');
+  document.getElementById('guestView').classList.remove('hidden');
+  document.getElementById('guestLoginTopBtn').classList.add('hidden');
+  document.getElementById('guestBackStudioBtn').classList.remove('hidden');
+  renderGuestStage();
+}
+
+function returnToStudioFromGuest() {
+  if (!app.user || !app.cards.length) return;
+  document.getElementById('guestView').classList.add('hidden');
+  document.getElementById('studioView').classList.remove('hidden');
+}
+
+function fillGuestSample(key) {
+  document.getElementById('guestPromptInput').value = GUEST_SAMPLES[key] || '';
+  document.getElementById('guestPromptInput').focus();
+}
+
+function syncGuestAttachPills() {
+  const hasP = Boolean(app.guest.photoDataUrl);
+  const hasW = Boolean(app.guest.wechatQrDataUrl);
+  const p1 = document.getElementById('guestPhotoPill');
+  const w1 = document.getElementById('guestWxPill');
+  if (p1) {
+    p1.classList.toggle('attached', hasP);
+    document.getElementById('guestPhotoPillTxt').textContent = hasP ? '✓ 已选头像' : '顺手传头像（选填）';
+  }
+  if (w1) {
+    w1.classList.toggle('attached', hasW);
+    document.getElementById('guestWxPillTxt').textContent = hasW ? '✓ 已选微信码' : '顺手传微信二维码（推荐）';
+  }
+  const p2 = document.getElementById('grPhotoBtn');
+  const w2 = document.getElementById('grWxBtn');
+  if (p2) {
+    p2.classList.toggle('attached', hasP);
+    document.getElementById('grPhotoTxt').textContent = hasP ? '✓ 已上传头像（点此更换）' : '上传我的照片';
+  }
+  if (w2) {
+    w2.classList.toggle('attached', hasW);
+    document.getElementById('grWxTxt').textContent = hasW ? '✓ 已上传个人微信码' : '上传个人微信二维码（推荐）';
+  }
+}
+
+async function handleGuestLocalFile(kind, e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const dataUrl = await fileToCompressedDataUrl(f, kind === 'wechatQr' ? 800 : 1200, 0.88);
+    if (kind === 'photo') {
+      app.guest.photoDataUrl = dataUrl;
+      if (app.guest.draft) {
+        app.guest.draft.profile.photoUrl = dataUrl;
+        app.guest.previewStep = 0;
+        renderGuestPreview();
+      }
+    } else {
+      app.guest.wechatQrDataUrl = dataUrl;
+      if (app.guest.draft) {
+        app.guest.draft.profile.wechatQrUrl = dataUrl;
+        app.guest.previewStep = 3;
+        renderGuestPreview();
+      }
+    }
+    syncGuestAttachPills();
+    showToast(kind === 'wechatQr' ? '微信二维码已载入预览' : '个人照片已载入预览');
+  } catch (err) {
+    showToast(`图片读取失败：${err.message}`);
+  }
+}
+
+async function runGuestGenerate(preferredPresetId = null) {
+  const txt = document.getElementById('guestPromptInput').value.trim();
+  if (!preferredPresetId && txt.length < 6) {
+    showToast('先写一句话说明你是做什么的，或点下方示例试一下');
+    document.getElementById('guestPromptInput').focus();
+    return;
+  }
+  if (app.guest.busy) return;
+  app.guest.busy = true;
+  const btn = document.getElementById('guestGenBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '正在生成名片...'; }
+
+  try {
+    const prevName = app.guest.draft?.profile?.name;
+    const prevWechat = app.guest.draft?.profile?.wechat;
+    const res = await api('/api/public/generate-card', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: txt || `${app.presets[preferredPresetId]?.label || '个人名片'}`,
+        preferredPresetId,
+        hasCustomPortrait: Boolean(app.guest.photoDataUrl),
+        fallbackName: prevName && prevName !== '你的姓名' ? prevName : undefined,
+      }),
+    });
+    app.guest.draft = res.cardData;
+    app.guest.matchedPreset = res.matchedPreset;
+    app.guest.engine = res.engine || 'local';
+    app.guest.issues = res.issues || [];
+    if (prevWechat && !app.guest.draft.profile.wechat) app.guest.draft.profile.wechat = prevWechat;
+    if (app.guest.photoDataUrl) app.guest.draft.profile.photoUrl = app.guest.photoDataUrl;
+    if (app.guest.wechatQrDataUrl) app.guest.draft.profile.wechatQrUrl = app.guest.wechatQrDataUrl;
+    app.guest.stage = 'result';
+    app.guest.previewStep = 0;
+    renderGuestStage();
+  } catch (err) {
+    showToast(`生成失败：${err.message}`);
+  } finally {
+    app.guest.busy = false;
+    if (btn) { btn.disabled = false; btn.textContent = '立即生成我的名片 →'; }
+  }
+}
+
+function backToGuestComposer() {
+  app.guest.stage = 'composer';
+  renderGuestStage();
+}
+
+function openGuestTemplateBrowse() {
+  openIndustryWizard('guest_pick');
+}
+
+function renderGuestStage() {
+  const isRes = app.guest.stage === 'result' && Boolean(app.guest.draft);
+  document.getElementById('guestComposerStage').classList.toggle('hidden', isRes);
+  document.getElementById('guestResultStage').classList.toggle('hidden', !isRes);
+  syncGuestAttachPills();
+  if (!isRes) return;
+
+  const d = app.guest.draft;
+  const p = d.profile;
+  const mp = app.guest.matchedPreset || { label: '个人名片' };
+
+  document.getElementById('guestMatchBadge').textContent = `✓ 已自动匹配：${mp.label}`;
+  const chips = [
+    '已清零示例假人名与假联系方式',
+    getCardPhonePrivacy(d) === 'wechat_only' ? '默认隐藏手机号 · 优先亮二维码' : '已开启自定义隐私规则',
+    ...(app.guest.issues || []).slice(0, 2),
+  ];
+  document.getElementById('guestCleanChips').innerHTML = chips.map((c) => `<span class="clean-chip">${esc(c)}</span>`).join('');
+
+  document.getElementById('gr_name').value = p.name === '你的姓名' ? '' : (p.name || '');
+  document.getElementById('gr_wechat').value = p.wechat || '';
+
+  document.getElementById('grCoverRow').innerHTML = COVER_MODES.map((m) => `
+    <button class="pill-btn ${d.coverMode === m.id ? 'active' : ''}" type="button" onclick="setGuestDraftOpt('coverMode','${m.id}')">${esc(m.name)}</button>
+  `).join('');
+
+  document.getElementById('grSkinDots').innerHTML = SKINS.map((s) => `
+    <button class="q-dot ${d.skin === s.id ? 'active' : ''}" type="button" title="${esc(s.name)}" onclick="setGuestDraftOpt('skin','${s.id}')">
+      <span style="background:linear-gradient(135deg, ${s.bg} 48%, ${s.accent} 48%);"></span>
+    </button>
+  `).join('');
+
+  document.getElementById('grToolSelect').innerHTML = TOOLS.map((t) => `
+    <option value="${escA(t.id)}" ${d.toolType === t.id ? 'selected' : ''}>小工具：${esc(t.name)}</option>
+  `).join('');
+
+  const curPriv = getCardPhonePrivacy(d);
+  const privLabels = [
+    { id: 'wechat_only', name: '只亮二维码（推荐）' },
+    { id: 'mask', name: '隐藏中间 4 位' },
+    { id: 'show', name: '公开号码' },
+  ];
+  document.getElementById('grPrivacyRow').innerHTML = privLabels.map((pm) => `
+    <button class="pill-btn ${curPriv === pm.id ? 'active' : ''}" type="button" onclick="setGuestPrivacy('${pm.id}')">${esc(pm.name)}</button>
+  `).join('');
+
+  const tabBtns = document.querySelectorAll('#guestPreviewTabs .q-chip');
+  if (tabBtns[1]) tabBtns[1].textContent = p.bizTabName || '业务';
+  if (tabBtns[2]) tabBtns[2].textContent = p.workTabName || '作品';
+
+  document.getElementById('guestClaimBtn').textContent = app.user
+    ? '满意！立即保存并弹出永久二维码 →'
+    : '满意！免费保存并领永久二维码 →';
+
+  renderGuestPreview();
+}
+
+function renderGuestPreview() {
+  if (!app.guest.draft) return;
+  if (!guestRenderer) {
+    guestRenderer = window.CardRenderer.create(document.getElementById('guestCardMount'), {
+      isPublic: false,
+      shareUrl: `${app.sysInfo.shareBaseUrl}/c/preview`,
+      onToast: showToast,
+      onRender: ({ step }) => {
+        app.guest.previewStep = step;
+        document.querySelectorAll('#guestPreviewTabs .q-chip').forEach((btn, idx) => btn.classList.toggle('active', idx === step));
+      },
+    });
+  }
+  guestRenderer.setCard(app.guest.draft, { shareUrl: `${app.sysInfo.shareBaseUrl}/c/preview` });
+  guestRenderer.setStep(app.guest.previewStep);
+}
+
+function setGuestPreviewStep(i) {
+  app.guest.previewStep = i;
+  if (guestRenderer) guestRenderer.setStep(i);
+}
+
+function setGuestDraftField(k, v) {
+  if (!app.guest.draft) return;
+  app.guest.draft.profile[k] = k === 'name' && !v.trim() ? '你的姓名' : v;
+  renderGuestPreview();
+}
+
+function setGuestDraftOpt(k, val) {
+  if (!app.guest.draft) return;
+  app.guest.draft[k] = val;
+  if (k === 'toolType') app.guest.previewStep = 3;
+  if (k === 'coverMode') app.guest.previewStep = 0;
+  renderGuestStage();
+}
+
+function setGuestPrivacy(mode) {
+  if (!app.guest.draft) return;
+  app.guest.draft.phonePrivacy = mode;
+  app.guest.draft.privacyMask = mode === 'mask';
+  app.guest.previewStep = 3;
+  renderGuestStage();
+}
+
+async function claimGuestCard(openQrAfter = true) {
+  if (!app.guest.draft) return;
+  if (!app.user) {
+    openAuthModal('register', openQrAfter ? 'claim_qr' : 'claim_studio');
+    return;
+  }
+  await persistGuestDraftForLoggedInUser(openQrAfter);
+}
+
+async function persistGuestDraftForLoggedInUser(openQrAfter = true) {
+  if (!app.guest.draft) return;
+  const draft = JSON.parse(JSON.stringify(app.guest.draft));
+  try {
+    showToast('正在保存你的专属名片...');
+    if (draft.profile.photoUrl?.startsWith('data:image/')) {
+      const up = await api('/api/upload', { method: 'POST', body: JSON.stringify({ dataUrl: draft.profile.photoUrl }) });
+      draft.profile.photoUrl = up.url;
+    }
+    if (draft.profile.wechatQrUrl?.startsWith('data:image/')) {
+      const up = await api('/api/upload', { method: 'POST', body: JSON.stringify({ dataUrl: draft.profile.wechatQrUrl }) });
+      draft.profile.wechatQrUrl = up.url;
+    }
+    const mp = app.guest.matchedPreset || { id: draft.personaId || 'minimal_blank', label: '电子名片' };
+    const cleanName = draft.profile.name && draft.profile.name !== '你的姓名' ? draft.profile.name : (app.user?.display_name || '我');
+    const title = `${cleanName} · ${mp.label}`;
+    const res = await api('/api/cards', {
+      method: 'POST',
+      body: JSON.stringify({ presetId: mp.id, title, data: draft }),
+    });
+    app.cards.unshift(res.card);
+    app.guest.draft = null;
+    app.guest.photoDataUrl = '';
+    app.guest.wechatQrDataUrl = '';
+    app.guest.stage = 'composer';
+    document.getElementById('guestView').classList.add('hidden');
+    document.getElementById('studioView').classList.remove('hidden');
+    loadCardIntoEditor(res.card);
+    if (openQrAfter) {
+      await openQrModal();
+      showToast('永久二维码已生成，手机微信扫一扫立即体验');
+    } else {
+      switchTab('content');
+      showToast('已保存进工作台，可继续细调作品与讲解提词卡');
+    }
+  } catch (err) {
+    showToast(`保存失败：${err.message}`);
+  }
+}
+
+function openAuthModal(tab = 'login', context = 'normal') {
+  app.authContext = context;
+  const isClaim = context === 'claim_qr' || context === 'claim_studio';
+  document.getElementById('authModalTitle').textContent = isClaim
+    ? '最后一步：保存名片并领永久二维码'
+    : '登录互动电子名片';
+  document.getElementById('authModalSub').textContent = isClaim
+    ? '设账号即可永久保存，改内容二维码不变'
+    : '登录后管理你的名片、扫码统计与讲解提词卡';
+  const draftName = app.guest.draft?.profile?.name;
+  if (isClaim && draftName && draftName !== '你的姓名') {
+    document.getElementById('authDisplayName').value = draftName;
+  }
+  switchAuthTab(tab);
+  document.getElementById('authModal').classList.add('open');
+}
+
+function closeAuthModal() {
+  document.getElementById('authModal').classList.remove('open');
 }
 
 function switchAuthTab(mode) {
   app.authMode = mode;
+  const isClaim = app.authContext === 'claim_qr' || app.authContext === 'claim_studio';
   document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
   document.getElementById('authTabReg').classList.toggle('active', mode === 'register');
   document.getElementById('regExtraFields').classList.toggle('hidden', mode !== 'register');
-  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登录进入工作台' : '注册并开始 3 步定制名片';
+  document.getElementById('authDisplayNameField').classList.toggle('hidden', isClaim);
+  document.getElementById('authSubmitBtn').textContent = isClaim
+    ? (mode === 'login' ? '登录并保存这张名片 →' : '立即保存并领永久二维码 →')
+    : (mode === 'login' ? '登录进入工作台' : '注册并进入');
   document.getElementById('authErr').classList.add('hidden');
 }
 
@@ -230,18 +560,31 @@ async function submitAuth(e) {
       });
       app.user = res.user;
     } else {
+      const draftName = app.guest.draft?.profile?.name;
+      const fallbackDisp = (draftName && draftName !== '你的姓名') ? draftName : document.getElementById('authDisplayName').value.trim();
       const res = await api('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           account,
           password,
-          displayName: document.getElementById('authDisplayName').value.trim(),
+          displayName: fallbackDisp,
           inviteCode: document.getElementById('authInvite').value.trim(),
           skipStarterCard: true,
         }),
       });
       app.user = res.user;
     }
+
+    const ctx = app.authContext;
+    closeAuthModal();
+
+    if ((ctx === 'claim_qr' || ctx === 'claim_studio') && app.guest.draft) {
+      const listRes = await api('/api/cards');
+      app.cards = listRes.cards || [];
+      await persistGuestDraftForLoggedInUser(ctx === 'claim_qr');
+      return;
+    }
+
     await enterStudio();
   } catch (err) {
     errEl.textContent = err.message;
@@ -252,6 +595,7 @@ async function submitAuth(e) {
 }
 
 async function quickDemoLogin() {
+  app.authContext = 'normal';
   document.getElementById('authAccount').value = 'demo';
   document.getElementById('authPassword').value = 'demo123456';
   switchAuthTab('login');
@@ -263,6 +607,8 @@ async function logout() {
   app.user = null;
   app.cards = [];
   app.currentCard = null;
+  app.guest.stage = 'composer';
+  app.guest.draft = null;
   showAuthView();
   showToast('已退出登录');
 }
@@ -271,17 +617,17 @@ async function logout() {
    Studio Entry & 3-Step Guided Wizard
    ========================================================================= */
 async function enterStudio() {
-  document.getElementById('authView').classList.add('hidden');
+  closeAuthModal();
   const res = await api('/api/cards');
   app.cards = res.cards || [];
 
-  // Only auto-open 3-step Wizard for brand-new empty accounts
+  // Brand-new empty account lands on the frictionless 1-sentence generator (not a heavy form)
   if (!app.cards.length) {
-    document.getElementById('studioView').classList.add('hidden');
-    openIndustryWizard('onboarding');
+    showAuthView();
     return;
   }
 
+  document.getElementById('guestView').classList.add('hidden');
   document.getElementById('studioView').classList.remove('hidden');
   loadCardIntoEditor(app.cards[0]);
 }
@@ -339,17 +685,19 @@ function renderWizardView() {
 
   // Update header copy per step
   const titles = {
-    1: mode === 'onboarding' ? '第 1 步：先选你的行业与使用场景' : mode === 'create' ? '新建名片 · 第 1 步：选行业' : '更换行业模板 · 第 1 步：选新行业',
+    1: mode === 'guest_pick' ? '从 6 大类 19 套行业模板挑选' : mode === 'onboarding' ? '第 1 步：先选你的行业与使用场景' : mode === 'create' ? '新建名片 · 第 1 步：选行业' : '更换行业模板 · 第 1 步：选新行业',
     2: '第 2 步：按你的行业定制用途、服务与隐私',
     3: '第 3 步：填入你的真实资料，1 分钟成型',
   };
   const descs = {
-    1: '选完行业后还会帮你定制名片用途、勾选真实服务并设置隐私保护，不用对着空框发愁。',
+    1: mode === 'guest_pick' ? '点选任意行业模板，系统立即结合你的介绍生成干净名片（已自动清零示例假资料）。' : '选完行业后还会帮你定制名片用途、勾选真实服务并设置隐私保护，不用对着空框发愁。',
     2: '全程点选零打字：决定客户扫码看到什么小工具、勾选你真实提供的服务，并默认保护手机号。',
     3: '改完姓名、微信号或上传微信二维码即可实时看效果，确认无误再进工作台精调和扫码。',
   };
   document.getElementById('wizardTitle').textContent = titles[s];
   document.getElementById('wizardDesc').textContent = descs[s];
+  document.getElementById('wizardStepper').classList.toggle('hidden', mode === 'guest_pick');
+  document.getElementById('wizardCloseBtn').textContent = mode === 'guest_pick' ? '返回' : '返回工作台';
 
   // Update stepper pills
   document.querySelectorAll('#wizardStepper .wiz-step-pill').forEach((btn) => {
@@ -481,6 +829,13 @@ function renderWizardStep1() {
 function chooseWizardIndustry(presetId) {
   const tpl = app.presets[presetId];
   if (!tpl) return;
+
+  // When browsing templates from Guest 1-sentence landing, apply directly & return to instant result view!
+  if (app.wizard.mode === 'guest_pick') {
+    closeIndustryWizard(true);
+    runGuestGenerate(presetId);
+    return;
+  }
 
   const keepPersonal = app.wizard.mode === 'switch' && document.getElementById('wizardKeepPersonal').checked;
   const oldP = (keepPersonal && app.currentCard?.data?.profile) ? app.currentCard.data.profile : null;

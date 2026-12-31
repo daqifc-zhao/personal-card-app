@@ -1,75 +1,173 @@
 const config = require('./config');
+const { CATEGORIES, PRESETS, buildDefaultCardData } = require('./presets');
+
+// Known demo persona names/handles that MUST NEVER leak into a newly generated user card
+const DEMO_NAMES = [
+  '林晓雯', '晓雯', '张艳丽', '张店长', '许静怡', '陆嘉豪', '嘉豪',
+  '高志远', '志远', '吴明轩', '明轩', '方书瑶', '书瑶', '沈明远', '沈律师',
+  '王磊', '陈敏', '程子昂', '子昂', '苏明慧', '苏老师', '周建军',
+  '郑启明', '许知远', '知远', '周雨桐', '雨桐', '陈子默', '子默', '赵凯文', '凯文', '林知夏',
+];
+
+const EXTRA_INDUSTRY_HINTS = {
+  retail_apparel: ['女装', '男装', '童装', '内衣', '服装', '穿搭', '实体店', '衣服', '鞋', '包', '居家服', '导购', '店长'],
+  store: ['烘焙', '面包', '蛋糕', '甜品', '咖啡', '奶茶', '餐饮', '饭店', '火锅', '烧烤', '茶饮', '茶歇', '伴手礼', '燕窝', '食品'],
+  beauty: ['美业', '美容', '皮肤管理', '护肤', '美甲', '美睫', '纹绣', '医美', 'spa', '养生', '理疗', '头疗'],
+  fitness: ['健身', '私教', '教练', '瑜伽', '普拉提', '减脂', '康复', '体态', '搏击', '游泳'],
+  auto_sales: ['汽车', '卖车', '4s', '新能源', '二手车', '试驾', '车商', '购车', '比亚迪', '特斯拉', '宝马', '奔驰', '奥迪'],
+  real_estate: ['房产', '买房', '卖房', '租房', '中介', '置业', '经纪人', '学区房', '二手房', '新房', '楼盘', '写字楼'],
+  insurance: ['保险', '重疾', '医疗险', '意外险', '年金', '保单', '理赔', '家庭保障', '核保'],
+  lawyer: ['律师', '法律', '法顾', '律所', '合同纠纷', '欠款', '仲裁', '离婚', '诉讼', '维权'],
+  advisor: ['财税', '会计', '代账', '税务', '审计', '财务', '工商', '注册公司', '记账', '企服'],
+  designer: ['室内设计', '装修', '家装', '全案', '软装', '工长', '旧房翻新', '精装房', '户型', '设计师'],
+  photographer: ['摄影', '跟拍', '婚礼', '婚庆', '旅拍', '航拍', '写真', '形象照', '摄像', '拍视频', '影楼'],
+  education: ['老师', '教培', '辅导', '补习', '提分', '升学', '志愿', '英语', '数学', '雅思', '托福', '留学', '考研', '钢琴', '美术'],
+  factory: ['包装', '礼盒', '印刷', '源头工厂', '加工厂', '厂长', '制造厂', '打样', '纸箱', '彩盒', '五金厂'],
+  wholesale: ['批发', '供货', '供应链', '货源', '一件代发', '贴牌', 'oem', '团购', '选品', '云仓', '代理'],
+  tech_service: ['小程序', '软件开发', '建站', '网站开发', '外包', 'ai工作流', '自动化', '系统开发', '数字化', '技术合伙人'],
+  job: ['求职', '找工作', '简历', '面试', '跳槽', '应聘', '运营', '新媒体', '短视频', '小红书', '内容策划', '市场'],
+  job_tech: ['前端', '后端', '程序员', '全栈', '研发', 'java', 'python', 'react', 'vue', '产品经理', 'ui设计', '测试工程师'],
+  job_sales: ['销售经理', '区域经理', '门店督导', '大客户', '渠道bd', '销售主管', '带团队', '门店管理'],
+};
+
+const CITY_REGEX = /(北京|上海|广州|深圳|杭州|南京|苏州|成都|武汉|重庆|西安|天津|济南|青岛|宁波|无锡|常州|合肥|郑州|长沙|福州|厦门|昆明|沈阳|大连|哈尔滨|长春|石家庄|太原|南昌|南宁|海口|贵阳|义乌|济宁|佛山|东莞|珠海|温州|嘉兴|绍兴|金华|徐州|烟台|威海|临沂|潍坊)/;
+
+function detectIndustryPreset(text, preferredPresetId) {
+  if (preferredPresetId && PRESETS[preferredPresetId]) return preferredPresetId;
+  const lower = String(text || '').toLowerCase();
+  const isJobIntent = /(找工作|求职|应聘|投简历|找.*岗|面试|跳槽|在职看机会|期望城市|离职)/.test(lower);
+
+  let bestId = null;
+  let bestScore = 0;
+
+  for (const preset of Object.values(PRESETS)) {
+    if (preset.id === 'minimal_blank') continue;
+    let score = 0;
+    const kws = Array.from(new Set([...(preset.keywords || []), ...(EXTRA_INDUSTRY_HINTS[preset.id] || [])]));
+    for (const kw of kws) {
+      const k = String(kw).toLowerCase();
+      if (!k) continue;
+      if (lower.includes(k)) {
+        score += k.length >= 3 ? 4 : 2.5;
+      }
+    }
+    if (isJobIntent && preset.category === 'job') score += 5;
+    if (!isJobIntent && preset.category === 'job') score -= 2;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = preset.id;
+    }
+  }
+
+  if (bestScore < 2.5) {
+    return isJobIntent ? 'job' : 'minimal_blank';
+  }
+  return bestId;
+}
 
 // Local zero-cost rule engine (runs seamlessly when LLM_API_KEY is not configured)
 function localOrganizeDraft(text, currentProfile = {}) {
   const txt = String(text || '').trim();
   const issues = [];
-  const cliches = ['性格开朗', '吃苦耐劳', '抗压能力强', '用心服务', '品质第一', '性价比高', '人很实在', '按时完成'];
+  const cliches = ['性格开朗', '吃苦耐劳', '抗压能力强', '用心服务', '品质第一', '性价比高', '人很实在', '按时完成', '认真负责', '诚实守信'];
   const foundCliches = cliches.filter((c) => txt.includes(c));
   if (foundCliches.length) {
-    issues.push(`夹杂空话套话（${foundCliches.join('、')}）：客户或面试官扫一眼就会略过，已自动清理。`);
+    issues.push(`已自动清理空话套话（${foundCliches.join('、')}）`);
   }
 
   const metrics = [];
+  const seenVals = new Set();
   const grab = (re, label) => {
     const m = txt.match(re);
-    if (m) metrics.push({ v: m[1].trim(), l: label });
+    if (m && m[1]) {
+      const v = m[1].trim();
+      if (!seenVals.has(v)) {
+        seenVals.add(v);
+        metrics.push({ v, l: label });
+      }
+    }
   };
   grab(/(\d+\s*年)/, '从业经验');
   grab(/月销\s*(\d+(?:\.\d+)?\s*万)/, '单店月销');
   grab(/ROI[^\d]*(\d+(?:\.\d+)?)/i, '稳定 ROI');
   grab(/库存\s*(\d+(?:\.\d+)?\s*万)/, '去化滞销');
-  grab(/(\d+\s*多?套)/, '完工实景');
-  grab(/(\d+\s*家)/, '实体门店');
-  grab(/(\d+%)/, '老客复购');
-  grab(/(\d+\s*盒起订)/, '定制起订');
-  grab(/带过?\s*(\d+\s*个?新人)/, '团队带教');
+  grab(/(\d+\s*多?套)/, '交付实景');
+  grab(/(\d+\s*家(?:店|门店|直营店|企业)?)/, '服务规模');
+  grab(/(\d+\s*多?(?:位|个)?客户)/, '服务客户');
+  grab(/(\d+\s*台)/, '累计交付');
+  grab(/(\d+%)/, '核心转化/复购');
+  grab(/(\d+\s*(?:盒|套|件)起订)/, '起订门槛');
+  grab(/带过?\s*(\d+\s*个?(?:人|新人))/, '团队带教');
   grab(/(\d+(?:\.\d+)?\s*万粉)/, '粉丝规模');
   grab(/(\d+(?:\.\d+)?\s*万播放)/, '爆款播放');
   grab(/(\d+\s*单)/, '成交单数');
+  grab(/(\d+\s*场)/, '拍摄场次');
+  grab(/(\d+\s*分)/, '提分/评分');
 
   if (metrics.length >= 2) {
-    issues.push(`真实数字（${metrics.slice(0, 4).map((x) => x.v).join(' / ')}）埋在长句里不显眼：已拎到最前面并自动配好指标名。`);
-  } else {
-    issues.push('缺少具体数字支撑：建议补上从业年限、服务人数或真实成果（系统严禁替你瞎编数字）。');
+    issues.push(`提取出 ${metrics.length} 组真实数字（${metrics.slice(0, 4).map((x) => x.v).join(' / ')}）`);
   }
 
   if (txt.includes('日常维护') || txt.includes('领导交代')) {
-    issues.push('把核心成绩写成了“日常维护”流水账：已自动删去流水账句，保留真实结果。');
-  } else {
-    issues.push('大段口语未拆结构：已按「身份定位 → 核心成绩 → 联系方式」整理清晰。');
+    issues.push('删去了“日常维护”流水账句，保留核心结果');
   }
 
-  const nameM = txt.match(/(?:我叫|叫|我是)([\u4e00-\u9fa5]{2,3})(?=[，,。.\s])/);
+  const nameM =
+    txt.match(/(?:我叫|叫|我是|本人|姓名[：:\s]*)([\u4e00-\u9fa5]{2,4})(?=[，,。.\s、]|$)/) ||
+    txt.match(/^([\u4e00-\u9fa5]{2,3})(?=[，,\s])/) ||
+    txt.match(/([\u4e00-\u9fa5]{2,3})(?:先生|女士|老师|律师|厂长|店长|经理)/);
   const phoneM = txt.match(/1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}/);
-  const wxM = txt.match(/微信[号：:\s]*([a-zA-Z0-9_-]{4,24})/);
-  const cityM = txt.match(/(上海|北京|杭州|苏州|南京|宁波|深圳|广州|成都|武汉|义乌|济南|青岛|西安|重庆)/);
-  const roleM = txt.match(/找([\u4e00-\u9fa5A-Za-z]{2,10})岗位/) || txt.match(/干([\u4e00-\u9fa5]{2,6})\d/) || txt.match(/做([\u4e00-\u9fa5]{2,8})的/);
+  const wxM = txt.match(/(?:微信号|微信|vx|wx)[：:\s为是]*([a-zA-Z0-9_.-]{4,28})/i);
+  const cityM = txt.match(CITY_REGEX);
+  const yearsM = txt.match(/(\d+\s*年)/);
+  const orgM = txt.match(/(?:在|开了?|创办了?|属于|公司[：:\s]*|门店[：:\s]*)([\u4e00-\u9fa5A-Za-z0-9]{2,14}(?:工作室|门店|店铺|烘焙|设计|律所|事务所|包装厂|工厂|科技|公司|馆|中心|店))/);
+  const roleM =
+    txt.match(/找([\u4e00-\u9fa5A-Za-z]{2,10})岗/) ||
+    txt.match(/(?:是一名|是个|担任|职位[：:\s]*|职业[：:\s]*)([\u4e00-\u9fa5A-Za-z/]{2,12})(?=[，,。.\s]|$)/) ||
+    txt.match(/(?:主做|专注|干|做)([\u4e00-\u9fa5A-Za-z]{2,10})(?:\d+年|的|[，,。.\s])/);
 
   const cleanBio = txt
-    .replace(/(?:我叫|叫)[\u4e00-\u9fa5]{2,3}[，,。\s]*/g, '')
+    .replace(/(?:我叫|叫|本人|姓名[：:\s]*)[\u4e00-\u9fa5]{2,4}[，,。\s]*/g, '')
     .replace(/负责[^，,。]*日常维护[^。]*[。]?/g, '')
     .replace(/按时完成[^，,。]*[，,。]?/g, '')
     .replace(/目前在找[^，,。]*[，,。]?/g, '')
-    .replace(/电话[：:\s]*1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}[，,。\s]*/g, '')
-    .replace(/微信[号：:\s]*[a-zA-Z0-9_-]{4,24}[，,。\s]*/g, '')
-    .replace(/(?:性格开朗|吃苦耐劳|抗压能力强|用心服务|品质第一|性价比高|人很实在|坚持)[、，,。\s]*/g, '')
+    .replace(/(?:电话|手机)[号：:\s]*1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}[，,。\s]*/g, '')
+    .replace(/(?:微信号|微信|vx|wx)[：:\s为是]*[a-zA-Z0-9_.-]{4,28}[，,。\s]*/gi, '')
+    .replace(/(?:性格开朗|吃苦耐劳|抗压能力强|用心服务|品质第一|性价比高|人很实在|认真负责|诚实守信|坚持)[、，,。\s]*/g, '')
     .replace(/[，,]{2,}/g, '，')
     .replace(/^[，,。\s]+/, '')
+    .replace(/[，,\s]+$/, '')
     .trim();
 
-  const role = roleM
-    ? roleM[1].replace(/装修设计/, '室内设计师').replace(/现熬鲜炖燕窝/, '实体店主理人')
-    : (currentProfile.role || '业务负责人');
+  // Filter out common false-positive names (e.g. "我是做" -> "做")
+  let extractedName = '';
+  if (nameM && nameM[1]) {
+    const cand = nameM[1].trim();
+    const nonName = /^(做|干|在|一名|一个|专业|资深|独立|实体|本地|主要|专注|负责|目前|来自|准备|想要)/.test(cand);
+    if (!nonName && cand.length >= 2 && cand.length <= 4) extractedName = cand;
+  }
+
+  let extractedRole = '';
+  if (roleM && roleM[1]) {
+    extractedRole = roleM[1]
+      .replace(/装修设计/, '室内设计师')
+      .replace(/现熬鲜炖燕窝/, '实体店主理人')
+      .replace(/卖车|新能源车/, '汽车销售顾问')
+      .replace(/买房|卖房/, '房产置业顾问')
+      .trim();
+  }
 
   return {
     mode: 'local',
     issues,
     extracted: {
-      name: nameM ? nameM[1] : (currentProfile.name || ''),
-      role,
+      name: extractedName || (currentProfile.name || ''),
+      role: extractedRole || (currentProfile.role || ''),
+      org: orgM ? orgM[1] : '',
       city: cityM ? cityM[1] : '',
-      phone: phoneM ? phoneM[0].replace(/(\d{3})(\d{4})(\d{4})/, '$1 $2 $3') : (currentProfile.phone || ''),
+      years: yearsM ? yearsM[1].replace(/\s+/g, '') : '',
+      phone: phoneM ? phoneM[0].replace(/[\s-]+/g, '').replace(/(\d{3})(\d{4})(\d{4})/, '$1 $2 $3') : (currentProfile.phone || ''),
       wechat: wxM ? wxM[1] : (currentProfile.wechat || ''),
       bio: cleanBio || (currentProfile.bio || ''),
       metrics: metrics.slice(0, 4),
@@ -83,14 +181,17 @@ async function organizeDraft(text, currentProfile = {}) {
   }
   const sys = `你是一名克制、务实的中文个人名片整理助手。请根据用户粘贴的旧简历或口语大白话，输出严格 JSON（禁止 Markdown 包裹）：
 {
-  "issues": ["最多3条具体毛病，如删掉了哪些空话、把哪些真实数字提前了"],
+  "presetId": "从以下选最贴合的一个：retail_apparel, store, beauty, fitness, auto_sales, real_estate, insurance, lawyer, advisor, designer, photographer, education, factory, wholesale, tech_service, job, job_tech, job_sales, minimal_blank",
+  "issues": ["最多3条简短提炼说明，如删掉了哪些空话、提取了哪些真实数字"],
   "extracted": {
-    "name": "真实姓名，没提到则留空",
-    "role": "简明职位或身份",
+    "name": "真实姓名，没提到则留空字符串",
+    "role": "简明职位或身份，没提到留空",
+    "org": "公司或门店名，没提到留空",
     "city": "城市名，没提到留空",
+    "years": "从业年限如8年，没提到留空",
     "phone": "手机号，没提到留空",
     "wechat": "微信号，没提到留空",
-    "bio": "40-75字平实克制中文介绍，禁止鸡汤排比、禁止假洋文、严禁编造原文未出现的任何数字",
+    "bio": "35-75字平实克制中文介绍，禁止鸡汤排比、禁止假洋文、严禁编造原文未出现的任何数字",
     "metrics": [{"v":"原文真实数字如120万","l":"4-6字中文指标名"}]
   }
 }`;
@@ -120,12 +221,114 @@ async function organizeDraft(text, currentProfile = {}) {
     const content = data?.choices?.[0]?.message?.content || '';
     const parsed = JSON.parse(content.replace(/^```json\s*|\s*```$/g, '').trim());
     if (!parsed.extracted) throw new Error('Invalid JSON shape');
-    return { mode: 'llm', model: config.LLM_MODEL, issues: parsed.issues || [], extracted: parsed.extracted };
+    return {
+      mode: 'llm',
+      model: config.LLM_MODEL,
+      presetId: parsed.presetId,
+      issues: parsed.issues || [],
+      extracted: parsed.extracted,
+    };
   } catch (err) {
     const fallback = localOrganizeDraft(text, currentProfile);
     fallback.fallbackReason = err.message;
     return fallback;
   }
+}
+
+function hasDemoPersonaText(str) {
+  const s = String(str || '');
+  return DEMO_NAMES.some((n) => s.includes(n));
+}
+
+// One-Sentence Instant Card Generator: auto-matches 19 industries + STRICTLY strips all demo persona leaks!
+async function generateCardFromPrompt(text, opts = {}) {
+  const cleanInput = String(text || '').trim();
+  const orgRes = await organizeDraft(cleanInput, {});
+  const ext = orgRes.extracted || {};
+
+  const presetId =
+    (opts.preferredPresetId && PRESETS[opts.preferredPresetId]) ? opts.preferredPresetId :
+    (orgRes.presetId && PRESETS[orgRes.presetId]) ? orgRes.presetId :
+    detectIndustryPreset(cleanInput);
+
+  const preset = PRESETS[presetId] || PRESETS.minimal_blank;
+  const cardData = buildDefaultCardData(preset.id);
+  const p = cardData.profile;
+
+  // 1. Privacy-first & zero-leak identity fields (NEVER leave demo persona's name/wechat/phone/address!)
+  cardData.phonePrivacy = 'wechat_only';
+  cardData.privacyMask = false;
+
+  const finalName = ext.name || opts.fallbackName || '你的姓名';
+  const finalRole = ext.role || preset.role;
+  const finalCity = ext.city || '';
+  const finalYears = ext.years || '';
+
+  p.name = finalName;
+  p.role = finalRole;
+  p.org = ext.org || (finalCity ? `${finalCity}${finalYears ? ` · ${finalYears}经验` : ''}` : (finalYears ? `从业 ${finalYears}` : preset.label.split(' / ')[0]));
+  p.city = finalCity
+    ? (finalYears ? `${finalCity} · 从业 ${finalYears}` : `${finalCity} · 欢迎交流`)
+    : (finalYears ? `从业 ${finalYears} · 欢迎交流` : '可线上线下沟通');
+  p.bio = ext.bio || preset.bio;
+
+  // Strictly replace demo contacts so a hurried user NEVER publishes someone else's WeChat or phone
+  p.wechat = ext.wechat || '';
+  p.phone = ext.phone || '';
+  p.address = finalCity ? `${finalCity}（具体位置加微信发您）` : '常驻城市（加微信发定位）';
+  p.vcardNote = [finalCity, finalRole, finalName !== '你的姓名' ? finalName : ''].filter(Boolean).join(' ');
+
+  // 2. Strip any demo persona names/handles from tags and reviews
+  p.tags = (p.tags || []).filter((t) => !hasDemoPersonaText(t) && !/小红书：/.test(t));
+  if (!p.tags.length) p.tags = ['沟通直接透明', '欢迎先加微信交流'];
+  if (hasDemoPersonaText(p.review) || hasDemoPersonaText(p.reviewBy)) {
+    p.review = '';
+    p.reviewBy = '';
+  }
+
+  // 3. Only enable KPI cards with the user's OWN extracted real numbers (never show fake demo stats)
+  if (Array.isArray(ext.metrics) && ext.metrics.length >= 2) {
+    p.kpis = ext.metrics.slice(0, 4).map((m) => ({
+      v: m.v,
+      l: m.l,
+      d: `来自本人真实介绍：${p.bio}`,
+    }));
+    cardData.showKpi = true;
+  } else {
+    cardData.showKpi = false;
+  }
+
+  // 4. Default to safe 'banner' cover when no custom portrait was uploaded so wrong-gender full-bleed portrait isn't jarring
+  if (opts.hasCustomPortrait) {
+    cardData.coverMode = preset.defaultCoverMode || 'banner';
+  } else {
+    cardData.coverMode = 'banner';
+    const nameStr = finalName === '你的姓名' ? '' : finalName;
+    if (/(姐|女士|小姐|敏|雯|丽|怡|瑶|慧|桐|燕|芳|娜|琳|静|婷|雪|梅|霞|萍|兰|莉|颖|薇|茜|菲|欣|蕾)$/.test(nameStr) || /(女装|内衣|美业|美容|护肤|烘焙|女士|姐|小姐)/.test(cleanInput)) {
+      p.photoUrl = '/demo/female.jpg';
+    } else if (/(刚|强|伟|涛|浩|磊|明|军|杰|峰|哲|凯|远|宇|博|阳|龙|虎|鹏|辉|建|国|华|生|亮|超|鑫|先生|哥)$/.test(nameStr) || /(厂长|程序员|律师|卖车|二手车|先生|哥)/.test(cleanInput)) {
+      p.photoUrl = '/demo/male.jpg';
+    }
+  }
+
+  const cat = CATEGORIES.find((c) => c.id === preset.category);
+  const missingTips = [];
+  if (!ext.name) missingTips.push('姓名');
+  if (!ext.wechat) missingTips.push('微信号');
+
+  return {
+    engine: orgRes.mode,
+    model: orgRes.model || null,
+    cardData,
+    matchedPreset: {
+      id: preset.id,
+      label: preset.label,
+      categoryId: preset.category,
+      categoryName: cat ? cat.name : '通用场景',
+    },
+    issues: orgRes.issues || [],
+    missingTips,
+  };
 }
 
 function localTeleprompter(profile = {}) {
@@ -171,4 +374,4 @@ async function retouchPortrait({ imageDataUrl, skinRetouch, hairStyle, bgStyle }
   return { ok: true, mode: 'remote', ...out };
 }
 
-module.exports = { organizeDraft, localTeleprompter, retouchPortrait };
+module.exports = { organizeDraft, generateCardFromPrompt, localTeleprompter, retouchPortrait };

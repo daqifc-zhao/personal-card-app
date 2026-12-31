@@ -829,13 +829,201 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 .tpl-card:hover .tpl-card-cta { color: var(--st-brand); }
 
+/* ==================== 3-Step Wizard Stepper, Step 2 & Step 3 ==================== */
+.wizard-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.wiz-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--st-border);
+  background: var(--st-surface-2);
+  color: var(--st-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 150ms var(--ease);
+}
+.wiz-step-pill:disabled { opacity: 0.55; cursor: not-allowed; }
+.wiz-step-num {
+  width: 20px; height: 20px;
+  border-radius: 50%;
+  background: #E2E2DA;
+  color: var(--st-ink);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.wiz-step-pill.active {
+  background: var(--st-accent);
+  border-color: var(--st-accent);
+  color: #fff;
+}
+.wiz-step-pill.active .wiz-step-num { background: #fff; color: var(--st-accent); }
+.wiz-step-pill.done {
+  background: var(--st-brand-soft);
+  border-color: rgba(31, 93, 75, 0.25);
+  color: var(--st-brand);
+}
+.wiz-step-pill.done .wiz-step-num { background: var(--st-brand); color: #fff; }
+.wiz-step-arrow { color: var(--st-subtle); font-size: 12px; }
+
+.wizard-footer {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--st-border);
+  padding: 12px 24px;
+  flex-shrink: 0;
+}
+.wizard-footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wiz-panel-wrap {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.wiz-selected-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--st-border);
+  border-radius: 13px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+.wiz-selected-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.wiz-selected-left img {
+  width: 64px; height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.wiz-block {
+  background: #fff;
+  border: 1px solid var(--st-border);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 13px;
+}
+.wiz-block-hd {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+.wiz-block-title { font-size: 14px; font-weight: 700; color: var(--st-ink); }
+.wiz-block-sub { font-size: 11.5px; color: var(--st-muted); }
+
+.wiz-goal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.wiz-svc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.wiz-svc-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--st-border);
+  background: var(--st-surface-2);
+  cursor: pointer;
+  transition: all 150ms var(--ease);
+}
+.wiz-svc-item:hover { background: #fff; border-color: #BDBDB4; }
+.wiz-svc-item.checked {
+  background: #fff;
+  border-color: var(--st-brand);
+  box-shadow: 0 0 0 1px var(--st-brand);
+}
+.wiz-svc-item input { accent-color: var(--st-brand); margin-top: 2px; flex-shrink: 0; }
+.wiz-svc-t { font-size: 12.5px; font-weight: 700; color: var(--st-ink); margin-bottom: 2px; }
+.wiz-svc-d { font-size: 11px; color: var(--st-muted); line-height: 1.45; }
+
+.wiz-style-split {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 14px;
+}
+
+/* Step 3: 2-Column Personal Form + Live Phone Preview */
+.wiz-step3-grid {
+  max-width: 1060px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 368px;
+  gap: 22px;
+  align-items: start;
+}
+.wiz-upload-duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.wiz-preview-col {
+  position: sticky;
+  top: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.wiz-phone-shell {
+  width: 356px;
+  height: 642px;
+  border-radius: 40px;
+  padding: 9px;
+  background: linear-gradient(150deg, #2D2D2F, #141416);
+  box-shadow: 0 22px 50px -16px rgba(0, 0, 0, 0.25);
+  position: relative;
+}
+.wiz-phone-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 31px;
+  overflow: hidden;
+  position: relative;
+  --card-top-inset: 16px;
+  --card-bottom-safe: 0px;
+}
+#wizardCardMount { width: 100%; height: 100%; }
+
+/* Privacy selector inside Studio Tab 4 */
+.privacy-stack { display: flex; flex-direction: column; gap: 7px; }
+
 @media (max-width: 960px) {
   .wizard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wiz-goal-grid { grid-template-columns: 1fr; }
+  .wiz-style-split { grid-template-columns: 1fr; }
+  .wiz-step3-grid { grid-template-columns: 1fr; }
+  .wiz-preview-col { position: static; }
 }
 @media (max-width: 600px) {
   .wizard-header { padding: 12px 14px; }
   .wizard-body { padding: 14px; }
+  .wizard-footer { padding: 10px 14px; }
   .wizard-grid { grid-template-columns: 1fr; }
+  .wiz-svc-grid { grid-template-columns: 1fr; }
+  .wiz-upload-duo { grid-template-columns: 1fr; }
+  .wiz-phone-shell { width: 100%; max-width: 360px; }
 }
 
 /* ==================== Right Preview Stage ==================== */
@@ -936,7 +1124,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .modal-mask {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 85;
   background: rgba(0, 0, 0, 0.48);
   backdrop-filter: blur(4px);
   display: none;
@@ -993,7 +1181,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .toast {
   position: fixed;
   right: 20px; bottom: 20px;
-  z-index: 90;
+  z-index: 95;
   background: #18181B;
   color: #fff;
   padding: 9px 15px;

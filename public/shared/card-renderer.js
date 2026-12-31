@@ -26,10 +26,18 @@
     }
   }
 
-  function openPrintResume(profile) {
+  function resolvePhonePrivacy(cardData) {
+    if (cardData && cardData.phonePrivacy) return cardData.phonePrivacy;
+    return cardData && cardData.privacyMask ? 'mask' : 'show';
+  }
+
+  function openPrintResume(profile, phonePrivacy = 'show') {
     const p = profile || {};
     const win = window.open('', '_blank', 'width=820,height=980');
     if (!win) return false;
+    const metaParts = [p.role, p.org];
+    if (phonePrivacy !== 'wechat_only' && p.phone) metaParts.push(`电话：${p.phone}`);
+    if (p.wechat) metaParts.push(`微信：${p.wechat}`);
     win.document.write(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(p.name || '个人')} - 个人单页简历</title>
 <style>
   body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#181818;margin:0;padding:32px;background:#f5f5f3;}
@@ -50,7 +58,7 @@
 <div class="bar"><button onclick="window.print()">打印 / 另存为 A4 PDF</button></div>
 <div class="page">
   <h1>${esc(p.name)}</h1>
-  <div class="meta">${esc(p.role)} ｜ ${esc(p.org)} ｜ 电话：${esc(p.phone)} ｜ 微信：${esc(p.wechat)}</div>
+  <div class="meta">${esc(metaParts.filter(Boolean).join(' ｜ '))}</div>
   <p>${esc(p.bio)}</p>
   ${(p.kpis && p.kpis.length) ? `<h2>核心实绩</h2><div class="kpis">${p.kpis.map((k) => `<div class="kpi"><b>${esc(k.v)}</b><span>${esc(k.l)}</span></div>`).join('')}</div>` : ''}
   ${(p.timeline && p.timeline.length) ? `<h2>主要经历</h2><ul>${p.timeline.map((t) => `<li><strong>${esc(t.y)}</strong>：${esc(t.txt)}</li>`).join('')}</ul>` : ''}
@@ -61,21 +69,26 @@
     return true;
   }
 
-  function downloadVcfFile(profile, shareUrl) {
+  function downloadVcfFile(profile, shareUrl, phonePrivacy = 'show') {
     const p = profile || {};
-    const vcf = [
+    const lines = [
       'BEGIN:VCARD',
       'VERSION:3.0',
       `FN:${p.name || ''}（${p.role || ''}）`,
       `N:${p.name || ''};;;;`,
       `TITLE:${p.role || ''}`,
       `ORG:${p.org || ''}`,
-      `TEL;TYPE=CELL:${String(p.phone || '').replace(/\s+/g, '')}`,
+    ];
+    if (phonePrivacy !== 'wechat_only' && p.phone) {
+      lines.push(`TEL;TYPE=CELL:${String(p.phone).replace(/\s+/g, '')}`);
+    }
+    lines.push(
       `ADR;TYPE=WORK:;;${p.address || ''};;;;`,
       `NOTE:微信号:${p.wechat || ''}${p.vcardNote ? ` | ${p.vcardNote}` : ''}`,
       `URL:${shareUrl || window.location.href}`,
       'END:VCARD',
-    ].join('\r\n');
+    );
+    const vcf = lines.join('\r\n');
     const blob = new Blob(['\uFEFF' + vcf], { type: 'text/vcard;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -165,9 +178,15 @@
       return m.name;
     }
 
+    function getPhonePrivacy() {
+      return resolvePhonePrivacy(cardData);
+    }
+
     function getDisplayPhone() {
+      const mode = getPhonePrivacy();
       const raw = cardData.profile?.phone || '';
-      if (!cardData.privacyMask || ui.phoneRevealed) return raw;
+      if (mode === 'wechat_only' || !raw) return '';
+      if (mode !== 'mask' || ui.phoneRevealed) return raw;
       const d = raw.replace(/\s+/g, '');
       return d.length >= 7 ? `${d.slice(0, 3)} **** ${d.slice(-4)}` : '已隐藏';
     }
@@ -253,29 +272,65 @@
       `;
     }
 
-    function renderContactRows() {
+    function renderQrFirstBox() {
       const p = cardData.profile || {};
-      const cleanPhone = String(p.phone || '').replace(/\s+/g, '');
+      const hasRealQr = Boolean(p.wechatQrUrl);
+      const qrThumb = hasRealQr
+        ? `<img src="${escA(p.wechatQrUrl)}" alt="微信二维码" />`
+        : (global.MiniQR ? global.MiniQR.toSVG(meta.shareUrl, 84, '#171717', '#FFFFFF') : '');
+      const title = hasRealQr ? '微信二维码名片' : '扫码加微信沟通';
+      const hint = hasRealQr
+        ? (isWeChat ? '点开放大长按识别，直接加微信' : '微信扫一扫或点开大图添加')
+        : (options.isPublic
+          ? '不直接公开手机号，先加微信沟通'
+          : '上传个人微信码后可长按直加');
       return `
-        <div class="contact-row">
-          <div class="c-left">
-            <div class="c-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
-            <div style="min-width:0;"><div class="c-val">${esc(getDisplayPhone())}</div><div class="c-lbl">手机</div></div>
+        <div class="qr-first-card">
+          <button class="qr-thumb-btn" data-act="wechat" type="button" aria-label="放大二维码">${qrThumb}</button>
+          <div class="qr-first-info">
+            <div class="qr-first-title">${esc(title)}</div>
+            <div class="qr-first-wx">微信：${esc(p.wechat || '暂未填写')}</div>
+            <div class="qr-first-hint">${esc(hint)}</div>
+            <div class="qr-first-btns">
+              <button class="qr-mini-pri" data-act="copy-wechat" type="button">复制微信号</button>
+              <button class="qr-mini-sec" data-act="wechat" type="button">放大二维码</button>
+            </div>
           </div>
-          ${cardData.privacyMask && !ui.phoneRevealed
-            ? `<button class="c-verb" data-act="reveal-phone" type="button">查看号码</button>`
-            : (options.isPublic && isMobileDevice && cleanPhone
-              ? `<a class="c-verb" href="tel:${escA(cleanPhone)}" data-act="call-phone">打电话</a>`
-              : `<button class="c-verb" data-act="copy-phone" type="button">打电话</button>`)
-          }
         </div>
-        <div class="contact-row">
-          <div class="c-left">
-            <div class="c-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
-            <div style="min-width:0;"><div class="c-val">${esc(p.wechat)}</div><div class="c-lbl">微信</div></div>
+      `;
+    }
+
+    function renderContactRows(opts = {}) {
+      const p = cardData.profile || {};
+      const mode = getPhonePrivacy();
+      const showPhone = mode !== 'wechat_only' && Boolean(p.phone);
+      const cleanPhone = String(p.phone || '').replace(/\s+/g, '');
+      const showWechatRow = opts.showWechatRow !== false;
+
+      return `
+        ${showWechatRow ? `
+          <div class="contact-row">
+            <div class="c-left">
+              <div class="c-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
+              <div style="min-width:0;"><div class="c-val">${esc(p.wechat || '未填写微信号')}</div><div class="c-lbl">微信 · 扫码或复制添加</div></div>
+            </div>
+            <button class="c-verb" data-act="wechat" type="button">亮微信码</button>
           </div>
-          <button class="c-verb" data-act="wechat" type="button">加微信</button>
-        </div>
+        ` : ''}
+        ${showPhone ? `
+          <div class="contact-row">
+            <div class="c-left">
+              <div class="c-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.58 2.81.7A2 2 0 0 1 22 16.92z"/></svg></div>
+              <div style="min-width:0;"><div class="c-val">${esc(getDisplayPhone())}</div><div class="c-lbl">手机</div></div>
+            </div>
+            ${mode === 'mask' && !ui.phoneRevealed
+              ? `<button class="c-verb" data-act="reveal-phone" type="button">查看号码</button>`
+              : (options.isPublic && isMobileDevice && cleanPhone
+                ? `<a class="c-verb" href="tel:${escA(cleanPhone)}" data-act="call-phone">打电话</a>`
+                : `<button class="c-verb" data-act="copy-phone" type="button">打电话</button>`)
+            }
+          </div>
+        ` : ''}
         <div class="contact-row">
           <div class="c-left">
             <div class="c-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div>
@@ -456,10 +511,15 @@
     }
 
     function renderContactPage() {
+      const mode = getPhonePrivacy();
       return `
         <div class="section-card">
-          <div class="card-hd"><span>联系方式</span></div>
-          ${renderContactRows()}
+          <div class="card-hd">
+            <span>联系与加微信</span>
+            <span class="card-hd-sub">${mode === 'wechat_only' ? '隐私模式 · 优先扫码' : '随时联系'}</span>
+          </div>
+          ${renderQrFirstBox()}
+          ${renderContactRows({ showWechatRow: false })}
           <button class="save-vcf-btn" data-act="vcard" type="button">保存到手机通讯录</button>
           ${isJobCard() ? `<button class="save-vcf-btn" style="margin-top:7px;" data-act="print-resume" type="button">查看 / 导出 A4 正式单页简历</button>` : ''}
         </div>
@@ -501,11 +561,13 @@
 
     function openVcardSheet() {
       const p = cardData.profile || {};
+      const mode = getPhonePrivacy();
+      const showPhone = mode !== 'wechat_only' && Boolean(p.phone);
       openSheet('保存到手机通讯录', `
         <div style="background:var(--c-soft); border-radius:12px; padding:12px; margin-bottom:12px; font-size:12.5px; line-height:1.7;">
           <div style="font-weight:700; font-size:14px;">${esc(p.name)}</div>
           <div style="color:var(--c-sub);">${esc(p.role)} · ${esc(p.org)}</div>
-          <div>电话：${esc(getDisplayPhone())}</div>
+          ${showPhone ? `<div>电话：${esc(getDisplayPhone())}</div>` : `<div style="color:var(--c-muted);">手机：暂不公开（请优先加微信）</div>`}
           <div>微信：${esc(p.wechat)}</div>
           <div>地址：${esc(p.address)}</div>
         </div>
@@ -723,6 +785,11 @@
       if (act === 'vcard') { openVcardSheet(); return; }
       if (act === 'close-sheet') { closeSheet(); return; }
       if (act === 'work-detail') { openWorkDetail(idx); return; }
+      if (act === 'copy-wechat') {
+        emitEvent('wechat');
+        defaultCopy(p.wechat || '', () => emitToast('微信号已复制'));
+        return;
+      }
       if (act === 'copy-wechat-close') {
         defaultCopy(p.wechat || '', () => emitToast('微信号已复制'));
         closeSheet();
@@ -730,20 +797,23 @@
       }
       if (act === 'copy-all-contact') {
         emitEvent('vcard');
-        const txt = `${p.name}（${p.role}｜${p.org}）\n电话：${p.phone}\n微信：${p.wechat}\n地址：${p.address}`;
-        defaultCopy(txt, () => emitToast('已复制全部联系方式'));
+        const mode = getPhonePrivacy();
+        const lines = [`${p.name}（${p.role}｜${p.org}）`];
+        if (mode !== 'wechat_only' && p.phone) lines.push(`电话：${getDisplayPhone()}`);
+        lines.push(`微信：${p.wechat}`, `地址：${p.address}`);
+        defaultCopy(lines.join('\n'), () => emitToast('已复制全部联系方式'));
         closeSheet();
         return;
       }
       if (act === 'download-vcf-close') {
         emitEvent('vcard');
-        downloadVcfFile(p, meta.shareUrl);
+        downloadVcfFile(p, meta.shareUrl, getPhonePrivacy());
         emitToast('已导出通讯录文件 .vcf');
         closeSheet();
         return;
       }
       if (act === 'print-resume') {
-        const ok = openPrintResume(p);
+        const ok = openPrintResume(p, getPhonePrivacy());
         if (!ok) emitToast('浏览器拦截了新窗口，请允许弹窗后重试');
         return;
       }
@@ -806,12 +876,12 @@
       openVcardSheet,
       downloadVcf: () => {
         if (!cardData) return;
-        downloadVcfFile(cardData.profile, meta.shareUrl);
+        downloadVcfFile(cardData.profile, meta.shareUrl, getPhonePrivacy());
         emitToast('已导出通讯录文件 .vcf');
       },
       openPrintResume: () => {
         if (!cardData) return;
-        const ok = openPrintResume(cardData.profile);
+        const ok = openPrintResume(cardData.profile, getPhonePrivacy());
         if (!ok) emitToast('浏览器拦截了新窗口，请允许弹窗后重试');
       },
     };

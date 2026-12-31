@@ -6,7 +6,7 @@ const config = require('./config');
 const db = require('./db');
 const auth = require('./auth');
 const ai = require('./ai');
-const { CATEGORIES, PRESETS } = require('./presets');
+const { CATEGORIES, PRESETS, WIZARD_GUIDES } = require('./presets');
 
 const MIME_MAP = {
   '.html': 'text/html; charset=utf-8',
@@ -71,6 +71,11 @@ function sanitizePublicCard(card) {
   const data = JSON.parse(JSON.stringify(card.data));
   // Strip private owner-only teleprompter Q&A from public response
   if (data.profile && data.profile.qaPrep) delete data.profile.qaPrep;
+  // Strip phone number completely when privacy mode is wechat_only so it cannot be scraped from HTML/JSON
+  const phonePrivacy = data.phonePrivacy || (data.privacyMask ? 'mask' : 'show');
+  if (phonePrivacy === 'wechat_only' && data.profile) {
+    data.profile.phone = '';
+  }
   return {
     id: card.id,
     slug: card.slug,
@@ -170,7 +175,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (method === 'GET' && pathname === '/api/presets') {
-      return sendJson(res, 200, { categories: CATEGORIES, presets: PRESETS });
+      return sendJson(res, 200, { categories: CATEGORIES, presets: PRESETS, wizardGuides: WIZARD_GUIDES });
     }
 
     // ---------------- Auth API ----------------

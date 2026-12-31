@@ -1,5 +1,6 @@
 const storeSales = require('./presets/store-sales');
 const creativeB2bJob = require('./presets/creative-b2b-job');
+const wizardGuides = require('./presets/wizard-guides');
 
 const CATEGORIES = [
   { id: 'store', name: '实体门店 / 本地生活', desc: '服装零售、餐饮烘焙、美业护肤、健身私教' },
@@ -11,7 +12,6 @@ const CATEGORIES = [
 ];
 
 const PRESETS = {
-  // Ordered cleanly by category for UI rendering
   retail_apparel: storeSales.retail_apparel,
   store: storeSales.store,
   beauty: storeSales.beauty,
@@ -48,6 +48,8 @@ function buildDefaultCardData(presetId = 'minimal_blank') {
     toolType: p.defaultTool || 'none',
     showKpi: Boolean(p.defaultShowKpi),
     showRadar: Boolean(p.defaultShowRadar),
+    // Privacy-first default: prioritize WeChat QR and hide phone number on public card
+    phonePrivacy: 'wechat_only',
     privacyMask: false,
     modules: [
       { id: 'intro', name: '简介', visible: true },
@@ -59,4 +61,4 @@ function buildDefaultCardData(presetId = 'minimal_blank') {
   };
 }
 
-module.exports = { CATEGORIES, PRESETS, buildDefaultCardData };
+module.exports = { CATEGORIES, PRESETS, WIZARD_GUIDES: wizardGuides, buildDefaultCardData };

@@ -1,4 +1,4 @@
-/* Studio Workbench Application Logic — 6-Category 19-Template Industry Wizard + Tiered Editor */
+/* Studio Workbench — 3-Step Guided Industry Wizard + QR-First Privacy + Tiered Editor */
 const SKINS = [
   { id: 'warm', name: '暖白米纸', sub: '温润耐看 · 墨绿', bg: '#F9F7F2', accent: '#1F5D4B' },
   { id: 'pure', name: '极简纯白', sub: '干净利落 · 商务蓝', bg: '#F5F6F8', accent: '#2563EB' },
@@ -6,9 +6,9 @@ const SKINS = [
   { id: 'mist', name: '淡雅青灰', sub: '克制沉稳 · 青石色', bg: '#F1F4F3', accent: '#315953' },
 ];
 const COVER_MODES = [
-  { id: 'fullbleed', name: '全幅人像', sub: '大片感最强' },
-  { id: 'banner', name: '场景+头像', sub: '不露大脸也体面' },
-  { id: 'framed', name: '留白装裱', sub: '普通照不糊' },
+  { id: 'banner', name: '场景+头像', sub: '没有大片也很体面' },
+  { id: 'fullbleed', name: '全幅人像', sub: '高清人像大片感强' },
+  { id: 'framed', name: '留白装裱', sub: '普通生活照不显糊' },
 ];
 const FRAMEWORKS = [
   { id: 'slides', name: '分屏滑动', sub: '默认推荐' },
@@ -46,6 +46,11 @@ const HAIR_OPTS = [
   { id: 'sidepart', name: '自然侧分' },
   { id: 'textured', name: '清爽碎发' },
 ];
+const DEFAULT_PRIVACY_MODES = [
+  { id: 'wechat_only', name: '不公开手机号，优先亮二维码', sub: '推荐 · 客户页与源码均隐藏手机号，仅展示微信码/微信号', badge: '隐私推荐' },
+  { id: 'mask', name: '隐藏手机号中间 4 位', sub: '展示 138 **** 8899，对方点击「查看号码」后可见' },
+  { id: 'show', name: '直接公开手机号', sub: '适合业务热线或急单行业，支持手机端一键拨打' },
+];
 
 const SAMPLE_DRAFTS = {
   job: '我叫李明哲，性格开朗、吃苦耐劳、抗压能力强。在杭州做了3年电商运营，负责店铺日常维护和活动报名，按时完成领导交代的任务。去年带一个新天猫店从0做到月销120万，ROI稳定在3.8，清掉滞销库存35万，还带过2个新人。目前在找电商运营主管岗位，电话13911223344，微信limingzhe_ec。',
@@ -59,6 +64,7 @@ const app = {
   sysInfo: { shareBaseUrl: window.location.origin, inviteRequired: false, aiTextEnabled: false, aiImageEnabled: false },
   categories: [],
   presets: {},
+  wizardGuides: { CATEGORY_GOALS: {}, EXTRA_SERVICES: {}, EXTRA_TAGS: {}, PRIVACY_MODES: DEFAULT_PRIVACY_MODES },
   user: null,
   cards: [],
   currentCard: null,
@@ -69,12 +75,23 @@ const app = {
   promptTab: 'oneMin',
   promptData: null,
   pendingDraft: null,
+  orgTarget: 'studio', // 'studio' | 'wizard'
   wizard: {
     open: false,
     mode: 'onboarding', // 'onboarding' | 'create' | 'switch'
+    step: 1, // 1 | 2 | 3
     catId: 'all',
     query: '',
     busy: false,
+    selectedPresetId: null,
+    selectedGoalId: null,
+    servicePool: [],
+    selectedServiceIdx: [],
+    tagPool: [],
+    selectedTags: [],
+    cardTitle: '',
+    draft: null, // full card data object being configured in Step 2 & Step 3
+    previewStep: 0,
   },
   photo: {
     rawImg: null,
@@ -94,6 +111,7 @@ const app = {
 };
 
 let renderer = null;
+let wizardRenderer = null;
 let toastTimer = null;
 
 function showToast(msg) {
@@ -118,6 +136,11 @@ async function api(url, opts = {}) {
 function getShareUrl() {
   if (!app.currentCard) return app.sysInfo.shareBaseUrl;
   return `${app.sysInfo.shareBaseUrl}/c/${app.currentCard.slug}`;
+}
+
+function getCardPhonePrivacy(cardData) {
+  if (cardData && cardData.phonePrivacy) return cardData.phonePrivacy;
+  return cardData && cardData.privacyMask ? 'mask' : 'show';
 }
 
 function markDirty(dirty = true) {
@@ -152,6 +175,8 @@ async function init() {
     app.sysInfo = info;
     app.categories = presetRes.categories || [];
     app.presets = presetRes.presets || {};
+    if (presetRes.wizardGuides) app.wizardGuides = presetRes.wizardGuides;
+
     document.getElementById('inviteField').classList.toggle('hidden', !info.inviteRequired);
     document.getElementById('slugPrefix').textContent = `${info.shareBaseUrl.replace(/^https?:\/\//, '')}/c/`;
     if (info.aiTextEnabled) {
@@ -184,7 +209,7 @@ function switchAuthTab(mode) {
   document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
   document.getElementById('authTabReg').classList.toggle('active', mode === 'register');
   document.getElementById('regExtraFields').classList.toggle('hidden', mode !== 'register');
-  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登录进入工作台' : '注册并选择我的行业模板';
+  document.getElementById('authSubmitBtn').textContent = mode === 'login' ? '登录进入工作台' : '注册并开始 3 步定制名片';
   document.getElementById('authErr').classList.add('hidden');
 }
 
@@ -243,14 +268,14 @@ async function logout() {
 }
 
 /* =========================================================================
-   Studio Data Lifecycle & Full-Screen Industry Wizard
+   Studio Entry & 3-Step Guided Wizard
    ========================================================================= */
 async function enterStudio() {
   document.getElementById('authView').classList.add('hidden');
   const res = await api('/api/cards');
   app.cards = res.cards || [];
 
-  // Only show full-screen Industry Wizard automatically for brand-new empty accounts
+  // Only auto-open 3-step Wizard for brand-new empty accounts
   if (!app.cards.length) {
     document.getElementById('studioView').classList.add('hidden');
     openIndustryWizard('onboarding');
@@ -263,32 +288,22 @@ async function enterStudio() {
 
 function openIndustryWizard(mode = 'switch') {
   app.wizard.mode = mode;
+  app.wizard.step = 1;
   app.wizard.catId = 'all';
   app.wizard.query = '';
   app.wizard.open = true;
   app.wizard.busy = false;
+  app.wizard.selectedPresetId = null;
+  app.wizard.draft = null;
+  app.wizard.cardTitle = '';
+  app.wizard.previewStep = 0;
 
-  const isOnboarding = mode === 'onboarding';
-  const isSwitch = mode === 'switch';
-  const isCreate = mode === 'create';
-
-  document.getElementById('wizardTitle').textContent = isOnboarding
-    ? '第一步：选择你的行业与使用场景'
-    : isCreate
-      ? '新建名片 · 选择行业模板'
-      : '更换行业模板（6 大类 19 套行业方案）';
-  document.getElementById('wizardDesc').textContent = isSwitch
-    ? '选一个更贴合你行业的模板，默认保留你已填的姓名、电话、微信与上传照片，只替换行业业务与案例骨架。'
-    : '选定行业后系统自动填好 80% 贴合该行业的业务、案例、联系小工具与后台提词，进去只需微调个人信息即可发布。';
-
-  document.getElementById('wizardCloseBtn').classList.toggle('hidden', isOnboarding);
-  document.getElementById('wizardKeepBar').classList.toggle('hidden', !isSwitch);
-  document.getElementById('wizardNameWrap').classList.toggle('hidden', !isCreate);
   document.getElementById('wizardKeepPersonal').checked = true;
-  document.getElementById('wizardCardTitle').value = '';
   document.getElementById('wizardSearch').value = '';
+  document.getElementById('wizardKeepBar').classList.toggle('hidden', mode !== 'switch');
+  document.getElementById('wizardCloseBtn').classList.toggle('hidden', mode === 'onboarding');
 
-  renderWizardContent();
+  renderWizardView();
   document.getElementById('industryWizard').classList.add('open');
 }
 
@@ -298,23 +313,92 @@ function closeIndustryWizard(force = false) {
   document.getElementById('industryWizard').classList.remove('open');
 }
 
+function goWizardStep(stepNum) {
+  if (stepNum > 1 && !app.wizard.draft) return;
+  app.wizard.step = stepNum;
+  renderWizardView();
+  const body = document.getElementById('wizardBody');
+  if (body) body.scrollTop = 0;
+}
+
+function wizardPrev() {
+  if (app.wizard.step > 1) goWizardStep(app.wizard.step - 1);
+}
+
+function wizardNext() {
+  if (app.wizard.step === 2) {
+    goWizardStep(3);
+  } else if (app.wizard.step === 3) {
+    finishWizard(false);
+  }
+}
+
+function renderWizardView() {
+  const s = app.wizard.step;
+  const mode = app.wizard.mode;
+
+  // Update header copy per step
+  const titles = {
+    1: mode === 'onboarding' ? '第 1 步：先选你的行业与使用场景' : mode === 'create' ? '新建名片 · 第 1 步：选行业' : '更换行业模板 · 第 1 步：选新行业',
+    2: '第 2 步：按你的行业定制用途、服务与隐私',
+    3: '第 3 步：填入你的真实资料，1 分钟成型',
+  };
+  const descs = {
+    1: '选完行业后还会帮你定制名片用途、勾选真实服务并设置隐私保护，不用对着空框发愁。',
+    2: '全程点选零打字：决定客户扫码看到什么小工具、勾选你真实提供的服务，并默认保护手机号。',
+    3: '改完姓名、微信号或上传微信二维码即可实时看效果，确认无误再进工作台精调和扫码。',
+  };
+  document.getElementById('wizardTitle').textContent = titles[s];
+  document.getElementById('wizardDesc').textContent = descs[s];
+
+  // Update stepper pills
+  document.querySelectorAll('#wizardStepper .wiz-step-pill').forEach((btn) => {
+    const n = Number(btn.dataset.wstep);
+    btn.classList.toggle('active', n === s);
+    btn.classList.toggle('done', n < s);
+    btn.disabled = n > 1 && !app.wizard.draft;
+  });
+
+  // Toggle header tools & skip button & footer
+  document.getElementById('wizardStep1Tools').classList.toggle('hidden', s !== 1);
+  document.getElementById('wizardSkipBtn').classList.toggle('hidden', s === 1);
+  document.getElementById('wizardFooter').classList.toggle('hidden', s === 1);
+
+  document.getElementById('wizardStep1Host').classList.toggle('hidden', s !== 1);
+  document.getElementById('wizardStep2Host').classList.toggle('hidden', s !== 2);
+  document.getElementById('wizardStep3Host').classList.toggle('hidden', s !== 3);
+
+  if (s === 1) {
+    renderWizardStep1();
+  } else if (s === 2) {
+    renderWizardStep2();
+    document.getElementById('wizardPrevBtn').textContent = '← 重选行业';
+    document.getElementById('wizardFooterHint').textContent = '已按你的行业自动配置小工具与隐私规则，进工作台后随时可改';
+    document.getElementById('wizardNextBtn').textContent = '下一步：填本人资料 →';
+  } else if (s === 3) {
+    renderWizardStep3();
+    document.getElementById('wizardPrevBtn').textContent = '← 返回第 2 步调整';
+    document.getElementById('wizardFooterHint').textContent = '隐私模式已开启时，手机号绝不会出现在公开扫码页与源码里';
+    document.getElementById('wizardNextBtn').textContent = mode === 'switch' ? '确认并应用到当前名片 →' : '生成我的专属名片 →';
+  }
+}
+
+/* ---------- Step 1: Industry Grid ---------- */
 function onWizardSearch(val) {
   app.wizard.query = String(val || '').trim().toLowerCase();
-  renderWizardContent();
+  renderWizardStep1();
 }
 
 function setWizardCategory(catId) {
   app.wizard.catId = catId;
-  renderWizardContent();
+  renderWizardStep1();
 }
 
-function renderWizardContent() {
+function renderWizardStep1() {
   const allPresets = Object.values(app.presets);
   const q = app.wizard.query;
 
-  // Render category tabs
-  const catsEl = document.getElementById('wizardCats');
-  catsEl.innerHTML = [
+  document.getElementById('wizardCats').innerHTML = [
     `<button class="wizard-cat-btn ${app.wizard.catId === 'all' ? 'active' : ''}" type="button" onclick="setWizardCategory('all')">全部行业 (${allPresets.length})</button>`,
     ...app.categories.map((cat) => {
       const cnt = allPresets.filter((p) => p.category === cat.id).length;
@@ -322,7 +406,6 @@ function renderWizardContent() {
     }),
   ].join('');
 
-  // Filter presets
   const matches = (p) => {
     if (!q && app.wizard.catId !== 'all' && p.category !== app.wizard.catId) return false;
     if (!q) return true;
@@ -331,13 +414,12 @@ function renderWizardContent() {
   };
 
   const curId = app.wizard.mode === 'switch' ? app.currentCard?.data?.personaId : null;
-  const host = document.getElementById('wizardGridHost');
+  const host = document.getElementById('wizardStep1Host');
 
   const renderCard = (p) => {
     const isCur = curId === p.id;
-    const ctaText = app.wizard.mode === 'switch' ? (isCur ? '当前使用 · 重新应用 →' : '切换到此模板 →') : '选用此模板起步 →';
     return `
-      <button class="tpl-card ${isCur ? 'current' : ''}" type="button" onclick="selectWizardTemplate('${p.id}')">
+      <button class="tpl-card ${isCur ? 'current' : ''}" type="button" onclick="chooseWizardIndustry('${p.id}')">
         <div class="tpl-cover">
           <img src="${escA(p.bannerUrl || '/demo/office.jpg')}" alt="${escA(p.label)}" loading="lazy" />
           <div class="tpl-cover-badges">
@@ -353,7 +435,7 @@ function renderWizardContent() {
           </div>
           <div class="tpl-card-foot">
             <span class="tpl-card-sample">示例：${esc(p.name)} · ${esc(p.role)}</span>
-            <span class="tpl-card-cta">${ctaText}</span>
+            <span class="tpl-card-cta">选此行业，下一步 →</span>
           </div>
         </div>
       </button>
@@ -366,8 +448,8 @@ function renderWizardContent() {
       host.innerHTML = `
         <div style="text-align:center; padding:44px 16px;">
           <div style="font-size:15px; font-weight:700; margin-bottom:6px;">没搜到“${esc(q)}”对应的细分模板</div>
-          <div style="font-size:12.5px; color:var(--st-muted); margin-bottom:14px;">可以直接选用「通用极简名片」，再用顶部「大白话一键整理」30 秒生成你的专属内容。</div>
-          <button class="btn btn-primary" type="button" onclick="selectWizardTemplate('minimal_blank')">使用通用极简名片起步 →</button>
+          <div style="font-size:12.5px; color:var(--st-muted); margin-bottom:14px;">可以选「通用极简名片」，在第 3 步粘贴一段大白话一键自动生成你的专属名片。</div>
+          <button class="btn btn-primary" type="button" onclick="chooseWizardIndustry('minimal_blank')">使用通用极简名片，下一步 →</button>
         </div>
       `;
       return;
@@ -396,54 +478,466 @@ function renderWizardContent() {
   }).join('');
 }
 
-async function selectWizardTemplate(presetId) {
-  if (app.wizard.busy) return;
+function chooseWizardIndustry(presetId) {
   const tpl = app.presets[presetId];
   if (!tpl) return;
 
-  if (app.wizard.mode === 'onboarding' || app.wizard.mode === 'create') {
-    app.wizard.busy = true;
-    try {
-      const customTitle = document.getElementById('wizardCardTitle').value.trim();
-      const userName = (app.user?.display_name || app.user?.displayName || '').trim();
-      const defaultTitle = customTitle || (userName && userName !== app.user?.account ? `${userName} · ${tpl.label}` : `${tpl.label}名片`);
+  const keepPersonal = app.wizard.mode === 'switch' && document.getElementById('wizardKeepPersonal').checked;
+  const oldP = (keepPersonal && app.currentCard?.data?.profile) ? app.currentCard.data.profile : null;
+  const oldPrivacy = (keepPersonal && app.currentCard?.data) ? getCardPhonePrivacy(app.currentCard.data) : 'wechat_only';
 
-      const res = await api('/api/cards', {
-        method: 'POST',
-        body: JSON.stringify({ presetId, title: defaultTitle }),
-      });
+  const draft = {
+    personaId: tpl.id,
+    skin: tpl.defaultSkin || 'warm',
+    coverMode: tpl.defaultCoverMode || 'banner',
+    framework: tpl.defaultFramework || 'slides',
+    toolType: tpl.defaultTool || 'none',
+    showKpi: Boolean(tpl.defaultShowKpi),
+    showRadar: Boolean(tpl.defaultShowRadar),
+    phonePrivacy: oldPrivacy || 'wechat_only',
+    privacyMask: oldPrivacy === 'mask',
+    modules: [
+      { id: 'intro', name: '简介', visible: true },
+      { id: 'biz', name: '业务', visible: true },
+      { id: 'work', name: '作品', visible: true },
+      { id: 'contact', name: '联系', visible: true },
+    ],
+    profile: JSON.parse(JSON.stringify(tpl)),
+  };
 
-      const created = res.card;
-      // Pre-fill new user's real displayName if they entered a Chinese name during registration
-      if (app.wizard.mode === 'onboarding' && userName && /^[\u4e00-\u9fa5]{2,4}$/.test(userName)) {
-        created.data.profile.name = userName;
-        await api(`/api/cards/${encodeURIComponent(created.id)}`, {
-          method: 'PUT',
-          body: JSON.stringify({ data: created.data }),
-        }).catch(() => {});
-      }
-
-      app.cards.unshift(created);
-      closeIndustryWizard(true);
-      document.getElementById('studioView').classList.remove('hidden');
-      loadCardIntoEditor(created);
-      // Direct beginners straight to "填写信息" tab so they can immediately tweak the 6 core fields!
-      switchTab('content');
-      showToast(`已生成「${tpl.label}」名片，只需修改左侧核心 6 项即可发布`);
-    } catch (err) {
-      showToast(`创建失败：${err.message}`);
-    } finally {
-      app.wizard.busy = false;
-    }
-    return;
+  // Pre-fill real user name on onboarding or keep existing personal info on switch
+  const regName = (app.user?.display_name || app.user?.displayName || '').trim();
+  if (oldP) {
+    if (oldP.name) draft.profile.name = oldP.name;
+    if (oldP.phone) draft.profile.phone = oldP.phone;
+    if (oldP.wechat) draft.profile.wechat = oldP.wechat;
+    if (oldP.address) draft.profile.address = oldP.address;
+    if (oldP.wechatQrUrl) draft.profile.wechatQrUrl = oldP.wechatQrUrl;
+    if (oldP.photoUrl && !oldP.photoUrl.startsWith('/demo/')) draft.profile.photoUrl = oldP.photoUrl;
+  } else if (regName && regName !== app.user?.account && /^[\u4e00-\u9fa5A-Za-z·\s]{2,12}$/.test(regName)) {
+    draft.profile.name = regName;
   }
 
-  // Switch mode: update current card with optional personal-info preservation
-  const keepPersonal = document.getElementById('wizardKeepPersonal').checked;
-  applyPersonaTemplate(presetId, keepPersonal);
-  closeIndustryWizard(true);
+  // Pick initial goal matching the template's default tool
+  const goals = app.wizardGuides.CATEGORY_GOALS?.[tpl.category] || app.wizardGuides.CATEGORY_GOALS?.general || [];
+  const matchedGoal = goals.find((g) => g.toolType === draft.toolType) || goals[0] || null;
+
+  // Build selectable service pool (3 defaults + 2 extra tailored services)
+  const extraSvcs = app.wizardGuides.EXTRA_SERVICES?.[tpl.id] || [];
+  const svcPool = [...(tpl.services || []), ...extraSvcs].map((x) => JSON.parse(JSON.stringify(x)));
+
+  // Build selectable tag pool
+  const extraTags = app.wizardGuides.EXTRA_TAGS?.[tpl.category] || [];
+  const tagPool = Array.from(new Set([...(tpl.tags || []), ...extraTags]));
+
+  app.wizard.selectedPresetId = presetId;
+  app.wizard.selectedGoalId = matchedGoal ? matchedGoal.id : null;
+  app.wizard.servicePool = svcPool;
+  app.wizard.selectedServiceIdx = [0, 1, 2].filter((i) => i < svcPool.length);
+  app.wizard.tagPool = tagPool;
+  app.wizard.selectedTags = [...(tpl.tags || [])];
+  app.wizard.draft = draft;
+  app.wizard.previewStep = 0;
+
+  const displayNameForTitle = draft.profile.name || regName;
+  app.wizard.cardTitle = displayNameForTitle ? `${displayNameForTitle} · ${tpl.label}` : `${tpl.label}名片`;
+
+  goWizardStep(2);
 }
 
+/* ---------- Step 2: Industry-Tailored Needs, Services & Privacy ---------- */
+function renderWizardStep2() {
+  const tpl = app.presets[app.wizard.selectedPresetId];
+  const d = app.wizard.draft;
+  if (!tpl || !d) return;
+
+  const cat = app.categories.find((c) => c.id === tpl.category);
+  const goals = app.wizardGuides.CATEGORY_GOALS?.[tpl.category] || [];
+  const privacyModes = app.wizardGuides.PRIVACY_MODES || DEFAULT_PRIVACY_MODES;
+
+  document.getElementById('wizardStep2Host').innerHTML = `
+    <div class="wiz-panel-wrap">
+      <div class="wiz-selected-banner">
+        <div class="wiz-selected-left">
+          <img src="${escA(tpl.bannerUrl || '/demo/office.jpg')}" alt="" />
+          <div style="min-width:0;">
+            <div style="font-size:11px; font-weight:700; color:var(--st-brand);">${esc(cat ? cat.name : '已选行业')}</div>
+            <div style="font-size:14.5px; font-weight:700; color:var(--st-ink);">${esc(tpl.label)}</div>
+          </div>
+        </div>
+        <button class="btn btn-sm" type="button" onclick="goWizardStep(1)">换其他行业</button>
+      </div>
+
+      <!-- Q1: Primary Goal -->
+      <div class="wiz-block">
+        <div class="wiz-block-hd">
+          <span class="wiz-block-title">1. 你发这张名片，最想帮客户解决什么？（单选）</span>
+          <span class="wiz-block-sub">决定联系页小工具与战绩模块</span>
+        </div>
+        <div class="wiz-goal-grid">
+          ${goals.map((g) => `
+            <button class="opt-card ${app.wizard.selectedGoalId === g.id ? 'active' : ''}" type="button" onclick="selectWizardGoal('${g.id}')">
+              <div class="opt-name">${esc(g.label)}</div>
+              <div class="opt-sub">${esc(g.sub)}</div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Q2: Real Services & Highlight Tags -->
+      <div class="wiz-block">
+        <div class="wiz-block-hd">
+          <span class="wiz-block-title">2. 勾选你真实提供的服务与优势（最多勾 4 项，省去自己打字）</span>
+          <span class="wiz-block-sub">已选 ${app.wizard.selectedServiceIdx.length} 项服务 · ${app.wizard.selectedTags.length} 个标签</span>
+        </div>
+        <div class="wiz-svc-grid">
+          ${app.wizard.servicePool.map((svc, idx) => {
+            const checked = app.wizard.selectedServiceIdx.includes(idx);
+            return `
+              <label class="wiz-svc-item ${checked ? 'checked' : ''}">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleWizardService(${idx})" />
+                <div>
+                  <div class="wiz-svc-t">${esc(svc.t)}</div>
+                  <div class="wiz-svc-d">${esc(svc.d)}</div>
+                </div>
+              </label>
+            `;
+          }).join('')}
+        </div>
+        <div style="font-size:12px; font-weight:600; color:var(--st-muted); margin-bottom:7px;">底部信任标签（点选即可）</div>
+        <div class="pill-row">
+          ${app.wizard.tagPool.map((tag) => {
+            const active = app.wizard.selectedTags.includes(tag);
+            return `<button class="pill-btn ${active ? 'active' : ''}" type="button" onclick="toggleWizardTag('${escA(tag)}')">${active ? '✓ ' : '+ '}${esc(tag)}</button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Q3: Privacy Protection -->
+      <div class="wiz-block">
+        <div class="wiz-block-hd">
+          <span class="wiz-block-title">3. 联系方式隐私保护（先亮二维码，避免手机号被随便扒走）</span>
+          <span class="wiz-block-sub">默认不公开手机号</span>
+        </div>
+        <div class="wiz-goal-grid">
+          ${privacyModes.map((pm) => `
+            <button class="opt-card ${d.phonePrivacy === pm.id ? 'active' : ''}" type="button" onclick="setWizardPrivacy('${pm.id}')">
+              <div class="opt-name">
+                <span>${esc(pm.name)}</span>
+                ${pm.badge ? `<span class="opt-badge">${esc(pm.badge)}</span>` : ''}
+              </div>
+              <div class="opt-sub">${esc(pm.sub)}</div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Q4: Photo Style & Palette -->
+      <div class="wiz-block">
+        <div class="wiz-block-hd">
+          <span class="wiz-block-title">4. 封面照片构图与整体配色</span>
+          <span class="wiz-block-sub">没有专业大片建议选「场景+头像」</span>
+        </div>
+        <div class="wiz-style-split">
+          <div>
+            <div style="font-size:12px; font-weight:600; color:var(--st-muted); margin-bottom:7px;">封面构图</div>
+            <div class="grid-3">
+              ${COVER_MODES.map((m) => `
+                <button class="opt-card ${d.coverMode === m.id ? 'active' : ''}" style="text-align:center;" type="button" onclick="setWizardDraftOpt('coverMode','${m.id}')">
+                  <div class="opt-name" style="justify-content:center;">${esc(m.name)}</div>
+                  <div class="opt-sub">${esc(m.sub)}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:12px; font-weight:600; color:var(--st-muted); margin-bottom:7px;">干净亮色底色</div>
+            <div class="grid-2">
+              ${SKINS.map((s) => `
+                <button class="opt-card skin-card ${d.skin === s.id ? 'active' : ''}" type="button" onclick="setWizardDraftOpt('skin','${s.id}')">
+                  <span class="skin-orb" style="background:${s.bg}; --orb-accent:${s.accent};"></span>
+                  <div><div class="opt-name">${esc(s.name)}</div><div class="opt-sub">${esc(s.sub)}</div></div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function selectWizardGoal(goalId) {
+  const tpl = app.presets[app.wizard.selectedPresetId];
+  const goals = app.wizardGuides.CATEGORY_GOALS?.[tpl.category] || [];
+  const g = goals.find((x) => x.id === goalId);
+  if (!g || !app.wizard.draft) return;
+  app.wizard.selectedGoalId = goalId;
+  app.wizard.draft.toolType = g.toolType;
+  app.wizard.draft.showKpi = Boolean(g.showKpi);
+  app.wizard.draft.showRadar = Boolean(g.showRadar);
+  if (g.coverMode) app.wizard.draft.coverMode = g.coverMode;
+  renderWizardStep2();
+}
+
+function toggleWizardService(idx) {
+  const cur = app.wizard.selectedServiceIdx;
+  const pos = cur.indexOf(idx);
+  if (pos >= 0) {
+    if (cur.length <= 1) {
+      showToast('至少保留 1 项核心服务');
+      renderWizardStep2();
+      return;
+    }
+    cur.splice(pos, 1);
+  } else {
+    if (cur.length >= 4) {
+      showToast('最多勾选 4 项，避免手机屏幕太长');
+      renderWizardStep2();
+      return;
+    }
+    cur.push(idx);
+    cur.sort((a, b) => a - b);
+  }
+  app.wizard.draft.profile.services = cur.map((i) => JSON.parse(JSON.stringify(app.wizard.servicePool[i])));
+  renderWizardStep2();
+}
+
+function toggleWizardTag(tag) {
+  const cur = app.wizard.selectedTags;
+  const pos = cur.indexOf(tag);
+  if (pos >= 0) cur.splice(pos, 1);
+  else {
+    if (cur.length >= 4) {
+      showToast('底部标签最多选 4 个最清爽');
+      return;
+    }
+    cur.push(tag);
+  }
+  app.wizard.draft.profile.tags = [...cur];
+  renderWizardStep2();
+}
+
+function setWizardPrivacy(mode) {
+  app.wizard.draft.phonePrivacy = mode;
+  app.wizard.draft.privacyMask = mode === 'mask';
+  renderWizardStep2();
+}
+
+function setWizardDraftOpt(k, val) {
+  app.wizard.draft[k] = val;
+  renderWizardStep2();
+}
+
+/* ---------- Step 3: Personal Info + Uploads + Live Preview ---------- */
+function renderWizardStep3() {
+  const d = app.wizard.draft;
+  const p = d.profile;
+  const mode = app.wizard.mode;
+  const privacy = getCardPhonePrivacy(d);
+  const phoneLbl = privacy === 'wechat_only'
+    ? '手机号（选填 · 当前设为隐藏不公开）'
+    : privacy === 'mask'
+      ? '手机号（展示时隐藏中间 4 位）'
+      : '手机号（公开显示，支持一键拨打）';
+
+  document.getElementById('wizardStep3Host').innerHTML = `
+    <div class="wiz-step3-grid">
+      <div>
+        <div class="ai-entry-bar" style="margin-bottom:12px;">
+          <div>
+            <div class="ai-entry-t">懒得逐项改？粘贴旧简历或大白话一键自动填</div>
+            <div class="ai-entry-s">自动提炼姓名、身份、真实数字与介绍（绝不编造）</div>
+          </div>
+          <button class="btn btn-primary btn-sm" type="button" onclick="openOrganizerModal('wizard')">一键整理填入</button>
+        </div>
+
+        <div class="wiz-block" style="padding:14px 16px;">
+          <div class="wiz-block-hd" style="margin-bottom:9px;">
+            <span class="wiz-block-title">1. 上传微信二维码与照片（可现在传，也可进工作台再传）</span>
+          </div>
+          <div class="wiz-upload-duo">
+            <div class="upload-card" style="padding:9px;">
+              <div class="upload-thumb square" id="wizWxThumb">${p.wechatQrUrl ? `<img src="${escA(p.wechatQrUrl)}" alt="微信码" />` : '微信码'}</div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:12px; font-weight:700; margin-bottom:2px;">个人微信二维码 <span class="opt-badge">推荐</span></div>
+                <div style="font-size:10.5px; color:var(--st-muted); line-height:1.35; margin-bottom:6px;">不暴露手机号，客户扫码/长按直加微信</div>
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;">上传微信码<input type="file" accept="image/*" style="display:none;" onchange="handleWizardUpload('wechatQrUrl', event)" /></label>
+              </div>
+            </div>
+            <div class="upload-card" style="padding:9px;">
+              <div class="upload-thumb" style="width:48px; height:58px;" id="wizPhotoThumb"><img src="${escA(p.photoUrl || '/demo/female.jpg')}" alt="形象照" /></div>
+              <div style="flex:1; min-width:0;">
+                <div style="font-size:12px; font-weight:700; margin-bottom:2px;">个人形象照</div>
+                <div style="font-size:10.5px; color:var(--st-muted); line-height:1.35; margin-bottom:6px;">支持任意生活照，进工作台还能换底修图</div>
+                <label class="btn btn-sm" style="cursor:pointer;">上传照片<input type="file" accept="image/*" style="display:none;" onchange="handleWizardUpload('photoUrl', event)" /></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wiz-block" style="padding:14px 16px;">
+          <div class="wiz-block-hd" style="margin-bottom:9px;">
+            <span class="wiz-block-title">2. 填入你的真实基本信息</span>
+            <span class="wiz-block-sub">右侧实时看手机效果</span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>你的姓名</label><input class="input" id="wiz_name" value="${escA(p.name)}" oninput="setWizardField('name',this.value)" /></div>
+            <div class="field"><label>职位 / 身份</label><input class="input" id="wiz_role" value="${escA(p.role)}" oninput="setWizardField('role',this.value)" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>公司 / 门店名称</label><input class="input" id="wiz_org" value="${escA(p.org)}" oninput="setWizardField('org',this.value)" /></div>
+            <div class="field"><label>所在城市 / 年限</label><input class="input" id="wiz_city" value="${escA(p.city)}" oninput="setWizardField('city',this.value)" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>微信号（客户可一键复制）</label><input class="input" id="wiz_wechat" value="${escA(p.wechat)}" oninput="setWizardField('wechat',this.value)" /></div>
+            <div class="field"><label>${esc(phoneLbl)}</label><input class="input" id="wiz_phone" value="${escA(p.phone)}" placeholder="${privacy === 'wechat_only' ? '选填，不会公开展示' : '请输入手机号'}" oninput="setWizardField('phone',this.value)" /></div>
+          </div>
+          <div class="field"><label>地址 / 常驻商圈（选填）</label><input class="input" id="wiz_addr" value="${escA(p.address)}" oninput="setWizardField('address',this.value)" /></div>
+          <div class="field" style="margin-bottom:${d.toolType === 'coupon' || mode === 'create' ? '10px' : '0'};">
+            <label>一句话介绍（已按行业预填，按你实际情况微调即可）</label>
+            <textarea class="textarea" id="wiz_bio" oninput="setWizardField('bio',this.value)">${esc(p.bio)}</textarea>
+          </div>
+          ${d.toolType === 'coupon' && p.coupon ? `
+            <div class="grid-2">
+              <div class="field" style="margin-bottom:0;"><label>到店体验券标题</label><input class="input" value="${escA(p.coupon.title)}" oninput="setWizardCoupon('title',this.value)" /></div>
+              <div class="field" style="margin-bottom:0;"><label>核销券码</label><input class="input" value="${escA(p.coupon.code)}" oninput="setWizardCoupon('code',this.value)" /></div>
+            </div>
+          ` : ''}
+          ${mode === 'create' ? `
+            <div class="field" style="margin-top:10px; margin-bottom:0;">
+              <label>这张名片的后台备注名（方便管理多张名片）</label>
+              <input class="input" value="${escA(app.wizard.cardTitle)}" oninput="app.wizard.cardTitle=this.value" placeholder="如：给客户看的门店名片" />
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <!-- Right Live Mini Preview -->
+      <div class="wiz-preview-col">
+        <div class="quick-bar" style="margin-bottom:10px;">
+          <button class="q-chip ${app.wizard.previewStep === 0 ? 'active' : ''}" type="button" onclick="setWizardPreviewStep(0)">简介</button>
+          <button class="q-chip ${app.wizard.previewStep === 1 ? 'active' : ''}" type="button" onclick="setWizardPreviewStep(1)">${esc(p.bizTabName || '业务')}</button>
+          <button class="q-chip ${app.wizard.previewStep === 2 ? 'active' : ''}" type="button" onclick="setWizardPreviewStep(2)">${esc(p.workTabName || '作品')}</button>
+          <button class="q-chip ${app.wizard.previewStep === 3 ? 'active' : ''}" type="button" onclick="setWizardPreviewStep(3)">联系 / 亮码</button>
+        </div>
+        <div class="wiz-phone-shell">
+          <div class="wiz-phone-screen">
+            <div id="wizardCardMount"></div>
+          </div>
+        </div>
+        <div style="font-size:11.5px; color:var(--st-muted); margin-top:8px; text-align:center;">
+          可点上方「联系 / 亮码」检查二维码与隐私隐藏效果
+        </div>
+      </div>
+    </div>
+  `;
+
+  wizardRenderer = window.CardRenderer.create(document.getElementById('wizardCardMount'), {
+    isPublic: false,
+    shareUrl: `${app.sysInfo.shareBaseUrl}/c/preview`,
+    onToast: showToast,
+    onRender: ({ step }) => {
+      app.wizard.previewStep = step;
+      document.querySelectorAll('#wizardStep3Host .q-chip').forEach((btn, idx) => btn.classList.toggle('active', idx === step));
+    },
+  });
+  wizardRenderer.setCard(d, { shareUrl: `${app.sysInfo.shareBaseUrl}/c/preview` });
+  wizardRenderer.setStep(app.wizard.previewStep);
+}
+
+function setWizardPreviewStep(i) {
+  app.wizard.previewStep = i;
+  if (wizardRenderer) wizardRenderer.setStep(i);
+}
+
+function setWizardField(k, v) {
+  if (!app.wizard.draft) return;
+  app.wizard.draft.profile[k] = v;
+  if (k === 'name' && app.wizard.mode !== 'switch') {
+    const tpl = app.presets[app.wizard.selectedPresetId];
+    if (v.trim() && tpl) app.wizard.cardTitle = `${v.trim()} · ${tpl.label}`;
+  }
+  if (wizardRenderer) wizardRenderer.setCard(app.wizard.draft);
+}
+
+function setWizardCoupon(k, v) {
+  if (!app.wizard.draft?.profile?.coupon) return;
+  app.wizard.draft.profile.coupon[k] = v;
+  if (wizardRenderer) wizardRenderer.setCard(app.wizard.draft);
+}
+
+async function handleWizardUpload(field, e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f || !app.wizard.draft) return;
+  try {
+    showToast(field === 'wechatQrUrl' ? '正在上传微信二维码...' : '正在上传照片...');
+    const url = await uploadImageFile(f, field === 'wechatQrUrl' ? 800 : 1200);
+    app.wizard.draft.profile[field] = url;
+    if (field === 'wechatQrUrl') {
+      const box = document.getElementById('wizWxThumb');
+      if (box) box.innerHTML = `<img src="${escA(url)}" alt="微信码" />`;
+      app.wizard.previewStep = 3; // Jump preview to Contact tab so user immediately sees their uploaded WeChat QR!
+    } else {
+      const box = document.getElementById('wizPhotoThumb');
+      if (box) box.innerHTML = `<img src="${escA(url)}" alt="形象照" />`;
+      app.wizard.previewStep = 0;
+    }
+    if (wizardRenderer) {
+      wizardRenderer.setCard(app.wizard.draft);
+      wizardRenderer.setStep(app.wizard.previewStep);
+    }
+    showToast(field === 'wechatQrUrl' ? '微信二维码已上传，右侧「联系」页已实时更新' : '形象照已上传');
+  } catch (err) {
+    showToast(`上传失败：${err.message}`);
+  }
+}
+
+async function finishWizard(usedSkip = false) {
+  if (app.wizard.busy || !app.wizard.draft) return;
+  app.wizard.busy = true;
+  const nextBtn = document.getElementById('wizardNextBtn');
+  if (nextBtn) nextBtn.disabled = true;
+
+  try {
+    const tpl = app.presets[app.wizard.selectedPresetId];
+    const draft = JSON.parse(JSON.stringify(app.wizard.draft));
+
+    if (app.wizard.mode === 'onboarding' || app.wizard.mode === 'create') {
+      const title = (app.wizard.cardTitle || `${draft.profile.name || '我'} · ${tpl.label}`).trim();
+      const res = await api('/api/cards', {
+        method: 'POST',
+        body: JSON.stringify({ presetId: tpl.id, title, data: draft }),
+      });
+      app.cards.unshift(res.card);
+      closeIndustryWizard(true);
+      document.getElementById('studioView').classList.remove('hidden');
+      loadCardIntoEditor(res.card);
+      switchTab(usedSkip ? 'content' : 'style');
+      showToast(usedSkip ? `已创建「${tpl.label}」示例名片，可继续修改` : `你的专属名片已生成！点右上角「扫码与交付」即可真机测试`);
+    } else {
+      // Switch mode on existing card: apply directly into editor (user can preview & click Save, or auto-save? Let's apply to editor and mark dirty so accidental switch never overwrites published link before review, OR auto-save? Actually auto-saving on explicit "确认并应用" in Step 3 after they filled their real data is cleaner, or markDirty? Let's markDirty(true) and toast "已应用新行业方案，确认预览无误后点「保存发布」同步到二维码" so existing live QR isn't mutated unexpectedly!)
+      app.currentCard.data = draft;
+      closeIndustryWizard(true);
+      renderer.resetUi();
+      markDirty(true);
+      renderAllControls();
+      loadPortraitImageForRetouch(draft.profile.photoUrl || '/demo/female.jpg', false);
+      renderLivePreview();
+      showToast(`已应用「${tpl.label}」配置，点右上角「保存发布」即更新线上二维码`);
+    }
+  } catch (err) {
+    showToast(`操作失败：${err.message}`);
+  } finally {
+    app.wizard.busy = false;
+    if (nextBtn) nextBtn.disabled = false;
+  }
+}
+
+/* =========================================================================
+   Studio Data Lifecycle
+   ========================================================================= */
 function renderCardSelector() {
   const sel = document.getElementById('cardSelect');
   sel.innerHTML = app.cards.map((c) => `<option value="${escA(c.id)}" ${c.id === app.currentCard?.id ? 'selected' : ''}>${esc(c.title)}</option>`).join('');
@@ -464,6 +958,10 @@ function selectCardById(id) {
 
 function loadCardIntoEditor(card) {
   app.currentCard = JSON.parse(JSON.stringify(card));
+  // Ensure normalized phonePrivacy field on loaded card
+  if (!app.currentCard.data.phonePrivacy) {
+    app.currentCard.data.phonePrivacy = app.currentCard.data.privacyMask ? 'mask' : 'show';
+  }
   renderer.resetUi();
   markDirty(false);
   renderCardSelector();
@@ -824,7 +1322,6 @@ function renderAllControls() {
   if (!app.currentCard) return;
   const d = app.currentCard.data;
 
-  // Tab 1: Current Template Summary Card
   const tpl = app.presets[d.personaId] || app.presets.minimal_blank || Object.values(app.presets)[0];
   const cat = app.categories.find((c) => c.id === tpl?.category);
   document.getElementById('curTplThumb').src = tpl?.bannerUrl || d.profile?.bannerUrl || '/demo/office.jpg';
@@ -914,9 +1411,37 @@ function renderLayoutList() {
       </div>
     </div>
   `).join('');
+
+  const curPrivacy = getCardPhonePrivacy(d);
+  const privacyModes = app.wizardGuides.PRIVACY_MODES || DEFAULT_PRIVACY_MODES;
+  document.getElementById('privacyModeList').innerHTML = privacyModes.map((pm) => `
+    <button class="opt-card ${curPrivacy === pm.id ? 'active' : ''}" type="button" onclick="setStudioPrivacy('${pm.id}')">
+      <div class="opt-name">
+        <span>${esc(pm.name)}</span>
+        ${pm.badge ? `<span class="opt-badge">${esc(pm.badge)}</span>` : ''}
+      </div>
+      <div class="opt-sub">${esc(pm.sub)}</div>
+    </button>
+  `).join('');
+
   document.getElementById('kpiToggle').classList.toggle('on', Boolean(d.showKpi));
   document.getElementById('radarToggle').classList.toggle('on', Boolean(d.showRadar));
-  document.getElementById('privacyToggle').classList.toggle('on', Boolean(d.privacyMask));
+}
+
+function setStudioPrivacy(mode) {
+  app.currentCard.data.phonePrivacy = mode;
+  app.currentCard.data.privacyMask = mode === 'mask';
+  markDirty(true);
+  renderLayoutList();
+  syncPhoneLabel();
+  renderLivePreview();
+}
+
+function syncPhoneLabel() {
+  const lbl = document.getElementById('f_phone_lbl');
+  if (!lbl || !app.currentCard) return;
+  const mode = getCardPhonePrivacy(app.currentCard.data);
+  lbl.textContent = mode === 'wechat_only' ? '手机号（选填 · 当前不公开）' : mode === 'mask' ? '手机号（隐藏中间 4 位）' : '手机号（公开显示）';
 }
 
 function syncTextInputs() {
@@ -935,6 +1460,7 @@ function syncTextInputs() {
   document.getElementById('f_review').value = p.review || '';
   document.getElementById('f_reviewBy').value = p.reviewBy || '';
   document.getElementById('f_tags').value = (p.tags || []).join('，');
+  syncPhoneLabel();
 
   document.getElementById('svcEditor').innerHTML = (p.services || []).map((s, i) => `
     <div class="item-box">
@@ -1092,47 +1618,6 @@ function quickStep(i) {
   renderAllControls();
   renderLivePreview();
 }
-
-function applyPersonaTemplate(id, keepPersonal = true) {
-  const tpl = app.presets[id];
-  if (!tpl || !app.currentCard) return;
-
-  const oldP = app.currentCard.data.profile || {};
-  const preserved = keepPersonal ? {
-    name: oldP.name,
-    phone: oldP.phone,
-    wechat: oldP.wechat,
-    address: oldP.address,
-    wechatQrUrl: oldP.wechatQrUrl,
-    photoUrl: (oldP.photoUrl && !oldP.photoUrl.startsWith('/demo/')) ? oldP.photoUrl : null,
-  } : {};
-
-  const d = app.currentCard.data;
-  d.personaId = id;
-  d.skin = tpl.defaultSkin || d.skin;
-  d.coverMode = tpl.defaultCoverMode || d.coverMode;
-  d.toolType = tpl.defaultTool || 'none';
-  d.showKpi = Boolean(tpl.defaultShowKpi);
-  d.showRadar = Boolean(tpl.defaultShowRadar);
-  d.profile = JSON.parse(JSON.stringify(tpl));
-
-  if (keepPersonal) {
-    if (preserved.name) d.profile.name = preserved.name;
-    if (preserved.phone) d.profile.phone = preserved.phone;
-    if (preserved.wechat) d.profile.wechat = preserved.wechat;
-    if (preserved.address) d.profile.address = preserved.address;
-    if (preserved.wechatQrUrl) d.profile.wechatQrUrl = preserved.wechatQrUrl;
-    if (preserved.photoUrl) d.profile.photoUrl = preserved.photoUrl;
-  }
-
-  renderer.resetUi();
-  markDirty(true);
-  renderAllControls();
-  loadPortraitImageForRetouch(d.profile.photoUrl, false);
-  renderLivePreview();
-  showToast(keepPersonal ? `已切换至「${tpl.label}」（已保留你的个人联系与照片）` : `已完整套用「${tpl.label}」模板`);
-}
-
 function setProfileField(k, v) {
   app.currentCard.data.profile[k] = v;
   markDirty(true);
@@ -1247,9 +1732,10 @@ function renderPromptModal() {
 }
 
 /* =========================================================================
-   One-Click Old Resume / Plain-Text Organizer (POST /api/ai/organize)
+   One-Click Old Resume / Plain-Text Organizer (works in BOTH Studio & Wizard Step 3!)
    ========================================================================= */
-function openOrganizerModal() {
+function openOrganizerModal(target = 'studio') {
+  app.orgTarget = target;
   document.getElementById('orgResult').innerHTML = '';
   document.getElementById('orgModal').classList.add('open');
 }
@@ -1263,13 +1749,14 @@ async function diagnoseDraft() {
     showToast('请先粘贴至少 12 个字的介绍或旧简历');
     return;
   }
+  const activeProfile = app.orgTarget === 'wizard' ? (app.wizard.draft?.profile || {}) : (app.currentCard?.data?.profile || {});
   const btn = document.getElementById('orgRunBtn');
   btn.disabled = true;
   btn.textContent = '正在诊断提炼...';
   try {
     const res = await api('/api/ai/organize', {
       method: 'POST',
-      body: JSON.stringify({ text: txt, currentProfile: app.currentCard.data.profile }),
+      body: JSON.stringify({ text: txt, currentProfile: activeProfile }),
     });
     app.pendingDraft = res.extracted;
     const modeTag = res.mode === 'llm' ? `云端模型 ${res.model}` : '本地零成本规则引擎';
@@ -1282,7 +1769,7 @@ async function diagnoseDraft() {
         精简后简介：${esc(res.extracted.bio)}<br/>
         提取到的真实指标：${(res.extracted.metrics || []).length ? esc(res.extracted.metrics.map((m) => `${m.v} ${m.l}`).join(' ｜ ')) : '未检测到数字'}
       </div>
-      <button class="btn btn-primary" style="width:100%; margin-top:10px;" type="button" onclick="applyOrganizedDraft()">第 2 步：一键填入当前名片</button>
+      <button class="btn btn-primary" style="width:100%; margin-top:10px;" type="button" onclick="applyOrganizedDraft()">第 2 步：一键填入名片</button>
     `;
   } catch (err) {
     showToast(`整理失败：${err.message}`);
@@ -1294,8 +1781,11 @@ async function diagnoseDraft() {
 
 function applyOrganizedDraft() {
   const d = app.pendingDraft;
-  if (!d || !app.currentCard) return;
-  const p = app.currentCard.data.profile;
+  if (!d) return;
+  const targetData = app.orgTarget === 'wizard' ? app.wizard.draft : app.currentCard?.data;
+  if (!targetData) return;
+
+  const p = targetData.profile;
   if (d.name) p.name = d.name;
   if (d.role) p.role = d.role;
   if (d.phone) p.phone = d.phone;
@@ -1308,13 +1798,21 @@ function applyOrganizedDraft() {
   }
   if (Array.isArray(d.metrics) && d.metrics.length) {
     p.kpis = d.metrics.map((m) => ({ v: m.v, l: m.l, d: `提取自原始介绍：${p.bio}` }));
-    app.currentCard.data.showKpi = true;
+    targetData.showKpi = true;
   }
+
   closeModal('orgModal');
-  markDirty(true);
-  renderAllControls();
-  renderLivePreview();
-  showToast('已提炼并填入名片，点「保存发布」即同步至二维码');
+  if (app.orgTarget === 'wizard') {
+    const tpl = app.presets[app.wizard.selectedPresetId];
+    if (d.name && tpl && app.wizard.mode !== 'switch') app.wizard.cardTitle = `${d.name} · ${tpl.label}`;
+    renderWizardStep3();
+    showToast('已提炼并填入下方资料，可看右侧实时预览');
+  } else {
+    markDirty(true);
+    renderAllControls();
+    renderLivePreview();
+    showToast('已提炼并填入名片，点「保存发布」即同步至二维码');
+  }
 }
 
 /* =========================================================================
@@ -1434,6 +1932,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+  if (app.wizard.open) return;
   if (!app.currentCard || app.currentCard.data.framework !== 'slides') return;
   const total = app.currentCard.data.modules.filter((m) => m.visible).length;
   const cur = renderer.getStep();

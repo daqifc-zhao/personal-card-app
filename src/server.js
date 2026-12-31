@@ -187,7 +187,20 @@ const server = http.createServer(async (req, res) => {
         preferredPresetId: body.preferredPresetId,
         hasCustomPortrait: Boolean(body.hasCustomPortrait),
         fallbackName: body.fallbackName,
+        socials: body.socials,
+        gift: body.gift,
+        customMetrics: body.customMetrics,
+        workTitles: body.workTitles,
       });
+      return sendJson(res, 200, result);
+    }
+    if (method === 'POST' && pathname === '/api/public/refine-card') {
+      const body = await readJsonBody(req, 128 * 1024);
+      const instruction = String(body.instruction || '').trim();
+      if (instruction.length < 2) {
+        return sendJson(res, 400, { error: '请说一句想补充或修改的内容（如：加上抖音号 xxx，或换暖砂色）' });
+      }
+      const result = await ai.refineCardWithPrompt(body.cardData, instruction);
       return sendJson(res, 200, result);
     }
 

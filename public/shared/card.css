@@ -485,6 +485,27 @@
   font-weight: 600;
   margin-top: 10px;
 }
+.social-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-border);
+}
+.social-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-soft);
+  color: var(--c-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.social-pill b { color: var(--c-accent); font-weight: 700; }
 
 .seg-lbl { font-size: 11.5px; color: var(--c-sub); font-weight: 600; margin-bottom: 5px; }
 .seg-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }

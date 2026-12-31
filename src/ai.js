@@ -119,9 +119,18 @@ function localOrganizeDraft(text, currentProfile = {}) {
     txt.match(/([\u4e00-\u9fa5]{2,3})(?:先生|女士|老师|律师|厂长|店长|经理)/);
   const phoneM = txt.match(/1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}/);
   const wxM = txt.match(/(?:微信号|微信|vx|wx)[：:\s为是]*([a-zA-Z0-9_.-]{4,28})/i);
+  const dyM = txt.match(/(?:抖音号|抖音)[：:\s为是]*([^\s，,。；;]{2,24})/);
+  const xhsM = txt.match(/(?:小红书号|小红书)[：:\s为是]*([^\s，,。；;]{2,24})/);
+  const sphM = txt.match(/(?:视频号)[：:\s为是]*([^\s，,。；;]{2,24})/);
+  const socials = [];
+  if (dyM) socials.push({ platform: '抖音', handle: dyM[1].trim() });
+  if (xhsM) socials.push({ platform: '小红书', handle: xhsM[1].trim() });
+  if (sphM) socials.push({ platform: '视频号', handle: sphM[1].trim() });
+
   const cityM = txt.match(CITY_REGEX);
   const yearsM = txt.match(/(\d+\s*年)/);
-  const orgM = txt.match(/(?:在|开了?|创办了?|属于|公司[：:\s]*|门店[：:\s]*)([\u4e00-\u9fa5A-Za-z0-9]{2,14}(?:工作室|门店|店铺|烘焙|设计|律所|事务所|包装厂|工厂|科技|公司|馆|中心|店))/);
+  const orgM = txt.match(/(?:开了?|创办了?|属于|公司[：:\s]*|门店[：:\s]*)([\u4e00-\u9fa5A-Za-z0-9]{2,14}(?:工作室|门店|店铺|烘焙|律所|事务所|包装厂|工厂|科技|公司|馆|中心|店))/);
+  const cleanOrg = orgM && !/(?:做了|干了|\d+年)/.test(orgM[1]) ? orgM[1] : '';
   const roleM =
     txt.match(/找([\u4e00-\u9fa5A-Za-z]{2,10})岗/) ||
     txt.match(/(?:是一名|是个|担任|职位[：:\s]*|职业[：:\s]*)([\u4e00-\u9fa5A-Za-z/]{2,12})(?=[，,。.\s]|$)/) ||
@@ -134,6 +143,7 @@ function localOrganizeDraft(text, currentProfile = {}) {
     .replace(/目前在找[^，,。]*[，,。]?/g, '')
     .replace(/(?:电话|手机)[号：:\s]*1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}[，,。\s]*/g, '')
     .replace(/(?:微信号|微信|vx|wx)[：:\s为是]*[a-zA-Z0-9_.-]{4,28}[，,。\s]*/gi, '')
+    .replace(/(?:抖音号|抖音|小红书号|小红书|视频号)[：:\s为是]*[^\s，,。；;]{2,24}[，,。\s]*/g, '')
     .replace(/(?:性格开朗|吃苦耐劳|抗压能力强|用心服务|品质第一|性价比高|人很实在|认真负责|诚实守信|坚持)[、，,。\s]*/g, '')
     .replace(/[，,]{2,}/g, '，')
     .replace(/^[，,。\s]+/, '')
@@ -164,11 +174,12 @@ function localOrganizeDraft(text, currentProfile = {}) {
     extracted: {
       name: extractedName || (currentProfile.name || ''),
       role: extractedRole || (currentProfile.role || ''),
-      org: orgM ? orgM[1] : '',
+      org: cleanOrg,
       city: cityM ? cityM[1] : '',
       years: yearsM ? yearsM[1].replace(/\s+/g, '') : '',
       phone: phoneM ? phoneM[0].replace(/[\s-]+/g, '').replace(/(\d{3})(\d{4})(\d{4})/, '$1 $2 $3') : (currentProfile.phone || ''),
       wechat: wxM ? wxM[1] : (currentProfile.wechat || ''),
+      socials,
       bio: cleanBio || (currentProfile.bio || ''),
       metrics: metrics.slice(0, 4),
     },
@@ -286,9 +297,16 @@ async function generateCardFromPrompt(text, opts = {}) {
     p.reviewBy = '';
   }
 
-  // 3. Only enable KPI cards with the user's OWN extracted real numbers (never show fake demo stats)
-  if (Array.isArray(ext.metrics) && ext.metrics.length >= 2) {
-    p.kpis = ext.metrics.slice(0, 4).map((m) => ({
+  // 3. Merge custom booster metrics + extracted real numbers (never show fake demo stats)
+  const customMetrics = Array.isArray(opts.customMetrics)
+    ? opts.customMetrics.filter((m) => m && m.v && m.l).map((m) => ({ v: String(m.v).trim(), l: String(m.l).trim() }))
+    : [];
+  const mergedMetrics = [...customMetrics];
+  for (const m of (ext.metrics || [])) {
+    if (!mergedMetrics.some((x) => x.v === m.v)) mergedMetrics.push(m);
+  }
+  if (mergedMetrics.length >= 1) {
+    p.kpis = mergedMetrics.slice(0, 4).map((m) => ({
       v: m.v,
       l: m.l,
       d: `来自本人真实介绍：${p.bio}`,
@@ -296,6 +314,37 @@ async function generateCardFromPrompt(text, opts = {}) {
     cardData.showKpi = true;
   } else {
     cardData.showKpi = false;
+  }
+
+  // 3b. Merge social handles (extracted + user booster inputs)
+  const boosterSocials = Array.isArray(opts.socials)
+    ? opts.socials.filter((s) => s && s.platform && String(s.handle || '').trim())
+    : [];
+  const socialMap = new Map();
+  for (const s of [...(ext.socials || []), ...boosterSocials]) {
+    socialMap.set(s.platform, String(s.handle).trim());
+  }
+  p.socials = Array.from(socialMap.entries()).map(([platform, handle]) => ({ platform, handle }));
+
+  // 3c. Optional welcome gift / coupon booster
+  if (opts.gift && String(opts.gift.title || '').trim()) {
+    cardData.toolType = 'coupon';
+    p.coupon = {
+      title: String(opts.gift.title).trim(),
+      desc: String(opts.gift.desc || '微信联系或到店出示此名片页面即可核销').trim(),
+      code: String(opts.gift.code || 'VIP-2026').trim(),
+      note: '凭此电子名片页面使用',
+    };
+  }
+
+  // 3d. Optional custom work titles supplied with uploaded photos
+  if (Array.isArray(opts.workTitles) && opts.workTitles.length) {
+    opts.workTitles.forEach((wt, idx) => {
+      if (p.works[idx] && String(wt || '').trim()) {
+        p.works[idx].title = String(wt).trim();
+        p.works[idx].meta = '本人实拍展示';
+      }
+    });
   }
 
   // 4. Default to safe 'banner' cover when no custom portrait was uploaded so wrong-gender full-bleed portrait isn't jarring
@@ -374,4 +423,87 @@ async function retouchPortrait({ imageDataUrl, skinRetouch, hairStyle, bgStyle }
   return { ok: true, mode: 'remote', ...out };
 }
 
-module.exports = { organizeDraft, generateCardFromPrompt, localTeleprompter, retouchPortrait };
+// Incremental refinement: user says 1 more sentence to tweak their existing card without starting over!
+async function refineCardWithPrompt(currentCardData, instruction) {
+  const data = JSON.parse(JSON.stringify(currentCardData || buildDefaultCardData('minimal_blank')));
+  const p = data.profile || {};
+  const txt = String(instruction || '').trim();
+  const changes = [];
+
+  // Skin switch commands
+  if (/暖砂|暖棕|棕褐|复古/.test(txt)) { data.skin = 'sand'; changes.push('配色切为「温润暖砂」'); }
+  else if (/纯白|商务蓝|蓝色|极简/.test(txt)) { data.skin = 'pure'; changes.push('配色切为「极简纯白」'); }
+  else if (/青灰|青石|冷色调/.test(txt)) { data.skin = 'mist'; changes.push('配色切为「淡雅青灰」'); }
+  else if (/米纸|墨绿|暖白/.test(txt)) { data.skin = 'warm'; changes.push('配色切为「暖白米纸」'); }
+
+  // Cover mode commands
+  if (/全幅|大片/.test(txt)) { data.coverMode = 'fullbleed'; changes.push('封面切为「全幅人像」'); }
+  else if (/装裱|留白/.test(txt)) { data.coverMode = 'framed'; changes.push('封面切为「留白装裱」'); }
+  else if (/场景.*头像|不要大脸|小头像/.test(txt)) { data.coverMode = 'banner'; changes.push('封面切为「场景+头像」'); }
+
+  // Privacy commands
+  if (/公开手机|显示手机|公开号码/.test(txt)) { data.phonePrivacy = 'show'; data.privacyMask = false; changes.push('手机号设为公开'); }
+  else if (/隐藏中间|打码/.test(txt)) { data.phonePrivacy = 'mask'; data.privacyMask = true; changes.push('手机号隐藏中间 4 位'); }
+  else if (/隐藏手机|不公开手机|只亮二维码|只留微信/.test(txt)) { data.phonePrivacy = 'wechat_only'; data.privacyMask = false; changes.push('手机号隐藏，优先亮微信码'); }
+
+  // Tool commands
+  const giftM = txt.match(/(?:体验券|见面礼|优惠券|免费送|送)[改换成为：:\s]*([^，,。；;]{3,28})/);
+  if (giftM && giftM[1]) {
+    data.toolType = 'coupon';
+    p.coupon = {
+      title: giftM[1].trim(),
+      desc: '通过此电子名片联系微信或到店出示即可使用',
+      code: p.coupon?.code || 'VIP-2026',
+      note: '凭此名片页面核销',
+    };
+    changes.push(`体验券已更新为「${p.coupon.title}」`);
+  } else if (/不要工具|关掉工具|关闭工具/.test(txt)) {
+    data.toolType = 'none';
+    changes.push('已关闭联系页小工具');
+  } else if (/报价|预算/.test(txt)) {
+    data.toolType = 'calc';
+    changes.push('联系页切为「预算 / 报价参考」');
+  } else if (/预约/.test(txt)) {
+    data.toolType = 'booking';
+    changes.push('联系页切为「预约沟通时间」');
+  } else if (/问答|常见问题/.test(txt)) {
+    data.toolType = 'faq';
+    changes.push('联系页切为「常见问题解答」');
+  }
+
+  // Extract new personal details, socials, and numbers
+  const orgRes = await organizeDraft(txt, {});
+  const ext = orgRes.extracted || {};
+
+  if (ext.name) { p.name = ext.name; changes.push(`姓名更新为「${ext.name}」`); }
+  if (ext.wechat) { p.wechat = ext.wechat; changes.push(`微信号更新为「${ext.wechat}」`); }
+  if (ext.phone) { p.phone = ext.phone; changes.push('已更新备用手机号'); }
+  if (ext.city) { p.city = `${ext.city} · 欢迎交流`; p.address = `${ext.city}（具体位置加微信发您）`; changes.push(`城市更新为「${ext.city}」`); }
+  if (ext.org) { p.org = ext.org; changes.push(`公司/门店更新为「${ext.org}」`); }
+
+  if (Array.isArray(ext.socials) && ext.socials.length) {
+    const map = new Map((p.socials || []).map((s) => [s.platform, s.handle]));
+    ext.socials.forEach((s) => { map.set(s.platform, s.handle); changes.push(`已添加${s.platform}：${s.handle}`); });
+    p.socials = Array.from(map.entries()).map(([platform, handle]) => ({ platform, handle }));
+  }
+
+  if (Array.isArray(ext.metrics) && ext.metrics.length) {
+    const existing = Array.isArray(p.kpis) && data.showKpi ? [...p.kpis] : [];
+    for (const m of ext.metrics) {
+      if (!existing.some((x) => x.v === m.v)) existing.unshift({ v: m.v, l: m.l, d: `来自补充说明：${txt}` });
+    }
+    p.kpis = existing.slice(0, 4);
+    data.showKpi = true;
+    changes.push(`新增 ${ext.metrics.length} 组战绩数字`);
+  }
+
+  // If user wrote a descriptive sentence that wasn't purely a command, append cleanly to bio
+  if (!changes.length && ext.bio) {
+    p.bio = p.bio ? `${p.bio.replace(/[。.]$/, '')}；${ext.bio}` : ext.bio;
+    changes.push('已将补充内容融入一句话介绍');
+  }
+
+  return { cardData: data, changes };
+}
+
+module.exports = { organizeDraft, generateCardFromPrompt, refineCardWithPrompt, localTeleprompter, retouchPortrait };

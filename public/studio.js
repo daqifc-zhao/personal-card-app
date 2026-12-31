@@ -93,9 +93,13 @@ const app = {
     issues: [],
     photoDataUrl: '',
     wechatQrDataUrl: '',
+    workPhotos: [], // [{ dataUrl, title }]
+    openBooster: null,
     previewStep: 0,
     busy: false,
   },
+  deliveryTab: 'poster',
+  voice: { rec: null, activeBtnId: null },
   wizard: {
     open: false,
     mode: 'onboarding', // 'onboarding' | 'create' | 'switch' | 'guest_pick'
@@ -235,13 +239,191 @@ function openGuestInstantCreator() {
   app.guest.draft = null;
   app.guest.photoDataUrl = '';
   app.guest.wechatQrDataUrl = '';
+  app.guest.workPhotos = [];
+  app.guest.openBooster = null;
   document.getElementById('guestPromptInput').value = '';
+  ['b_giftTitle', 'b_giftCode', 'b_dy', 'b_xhs', 'b_sph', 'b_m1v', 'b_m1l', 'b_m2v', 'b_m2l'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
   syncGuestAttachPills();
+  renderBoosterWorks();
+  syncBoosterStates();
   document.getElementById('studioView').classList.add('hidden');
   document.getElementById('guestView').classList.remove('hidden');
   document.getElementById('guestLoginTopBtn').classList.add('hidden');
   document.getElementById('guestBackStudioBtn').classList.remove('hidden');
   renderGuestStage();
+}
+
+/* ---------- Built-in Mandarin Voice Dictation (Web Speech API) ---------- */
+function stopVoiceInput() {
+  if (app.voice.rec) {
+    try { app.voice.rec.stop(); } catch {}
+    app.voice.rec = null;
+  }
+  if (app.voice.activeBtnId) {
+    const btn = document.getElementById(app.voice.activeBtnId);
+    if (btn) {
+      btn.classList.remove('recording');
+      const sp = btn.querySelector('span');
+      if (sp) sp.textContent = '语音口述';
+      else btn.textContent = '语音';
+    }
+    app.voice.activeBtnId = null;
+  }
+}
+
+function toggleVoiceInput(targetInputId, btnId) {
+  if (app.voice.activeBtnId === btnId) {
+    stopVoiceInput();
+    showToast('已停止语音录入');
+    return;
+  }
+  stopVoiceInput();
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showToast('当前浏览器暂不支持网页语音，请直接用手机输入法语音键口述（电脑推荐 Chrome / Edge）');
+    const el = document.getElementById(targetInputId);
+    if (el) el.focus();
+    return;
+  }
+
+  const inputEl = document.getElementById(targetInputId);
+  const btn = document.getElementById(btnId);
+  if (!inputEl || !btn) return;
+
+  const baseText = inputEl.value.trim();
+  const rec = new SR();
+  rec.lang = 'zh-CN';
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  let finalText = '';
+  rec.onstart = () => {
+    app.voice.rec = rec;
+    app.voice.activeBtnId = btnId;
+    btn.classList.add('recording');
+    const sp = btn.querySelector('span');
+    if (sp) sp.textContent = '正在听... 点此停';
+    else btn.textContent = '听写中';
+    showToast('请直接开口说，边说边实时转文字');
+  };
+  rec.onresult = (e) => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const piece = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += piece;
+      else interim += piece;
+    }
+    const prefix = baseText ? `${baseText}，` : '';
+    inputEl.value = `${prefix}${finalText}${interim}`.trim();
+  };
+  rec.onerror = (e) => {
+    stopVoiceInput();
+    if (e.error === 'not-allowed') showToast('请允许浏览器使用麦克风权限后再试');
+    else if (e.error !== 'aborted') showToast('未能识别语音，请检查麦克风或直接打字');
+  };
+  rec.onend = () => stopVoiceInput();
+
+  try {
+    rec.start();
+  } catch {
+    stopVoiceInput();
+    showToast('启动语音失败，请检查麦克风权限');
+  }
+}
+
+/* ---------- 4 Optional Quick Boosters ---------- */
+function toggleBooster(key) {
+  app.guest.openBooster = app.guest.openBooster === key ? null : key;
+  ['works', 'gift', 'socials', 'metrics'].forEach((k) => {
+    document.getElementById(`boosterDrawer-${k}`)?.classList.toggle('hidden', app.guest.openBooster !== k);
+  });
+  syncBoosterStates();
+}
+
+async function handleBoosterWorkPhotos(e) {
+  const files = Array.from(e.target.files || []).slice(0, 3 - app.guest.workPhotos.length);
+  e.target.value = '';
+  if (!files.length) {
+    if (app.guest.workPhotos.length >= 3) showToast('最多上传 3 张实拍图');
+    return;
+  }
+  for (const f of files) {
+    try {
+      const dataUrl = await fileToCompressedDataUrl(f, 1100, 0.86);
+      app.guest.workPhotos.push({ dataUrl, title: f.name.replace(/\.[^.]+$/, '').slice(0, 14) || `实拍展示 ${app.guest.workPhotos.length + 1}` });
+    } catch {}
+  }
+  renderBoosterWorks();
+  syncBoosterStates();
+  showToast(`已添加 ${app.guest.workPhotos.length} 张实拍图`);
+}
+
+function removeBoosterWork(idx) {
+  app.guest.workPhotos.splice(idx, 1);
+  renderBoosterWorks();
+  syncBoosterStates();
+}
+
+function renderBoosterWorks() {
+  const host = document.getElementById('boosterWorksGrid');
+  if (!host) return;
+  if (!app.guest.workPhotos.length) {
+    host.innerHTML = '<div style="grid-column:1/-1; font-size:11.5px; color:var(--st-subtle); padding:6px 0;">暂未上传（不传时先展示行业示范图，随时可换）</div>';
+    return;
+  }
+  host.innerHTML = app.guest.workPhotos.map((w, i) => `
+    <div class="booster-work-card">
+      <img src="${escA(w.dataUrl)}" alt="实拍${i + 1}" />
+      <input class="input" style="padding:4px 6px; font-size:11px; margin-bottom:4px;" value="${escA(w.title)}" placeholder="短标题" oninput="app.guest.workPhotos[${i}].title=this.value" />
+      <button class="btn btn-sm" style="width:100%; padding:3px; font-size:10.5px;" type="button" onclick="removeBoosterWork(${i})">移除</button>
+    </div>
+  `).join('');
+}
+
+function collectBoosterPayload() {
+  const socials = [];
+  const dy = document.getElementById('b_dy')?.value.trim();
+  const xhs = document.getElementById('b_xhs')?.value.trim();
+  const sph = document.getElementById('b_sph')?.value.trim();
+  if (dy) socials.push({ platform: '抖音', handle: dy });
+  if (xhs) socials.push({ platform: '小红书', handle: xhs });
+  if (sph) socials.push({ platform: '视频号', handle: sph });
+
+  const giftTitle = document.getElementById('b_giftTitle')?.value.trim();
+  const giftCode = document.getElementById('b_giftCode')?.value.trim();
+  const gift = giftTitle ? { title: giftTitle, code: giftCode || 'VIP-2026' } : null;
+
+  const customMetrics = [];
+  const m1v = document.getElementById('b_m1v')?.value.trim();
+  const m1l = document.getElementById('b_m1l')?.value.trim();
+  const m2v = document.getElementById('b_m2v')?.value.trim();
+  const m2l = document.getElementById('b_m2l')?.value.trim();
+  if (m1v && m1l) customMetrics.push({ v: m1v, l: m1l });
+  if (m2v && m2l) customMetrics.push({ v: m2v, l: m2l });
+
+  const workTitles = app.guest.workPhotos.map((w) => w.title);
+  return { socials, gift, customMetrics, workTitles };
+}
+
+function syncBoosterStates() {
+  const b = collectBoosterPayload();
+  const status = {
+    works: { filled: app.guest.workPhotos.length > 0, text: `+ 传作品 / 门店实拍图 (${app.guest.workPhotos.length}/3)` },
+    gift: { filled: Boolean(b.gift), text: b.gift ? '✓ 已添见面礼 / 体验券' : '+ 补见面礼 / 体验券' },
+    socials: { filled: b.socials.length > 0, text: b.socials.length ? `✓ 已填 ${b.socials.length} 个社媒号` : '+ 补抖音 / 小红书 / 视频号' },
+    metrics: { filled: b.customMetrics.length > 0, text: b.customMetrics.length ? `✓ 已填 ${b.customMetrics.length} 组战绩` : '+ 补硬数据战绩' },
+  };
+  document.querySelectorAll('#boosterPills .booster-pill').forEach((btn) => {
+    const k = btn.dataset.booster;
+    if (!status[k]) return;
+    btn.textContent = status[k].text;
+    btn.classList.toggle('open', app.guest.openBooster === k);
+    btn.classList.toggle('filled', app.guest.openBooster !== k && status[k].filled);
+  });
 }
 
 function returnToStudioFromGuest() {
@@ -323,6 +505,7 @@ async function runGuestGenerate(preferredPresetId = null) {
   try {
     const prevName = app.guest.draft?.profile?.name;
     const prevWechat = app.guest.draft?.profile?.wechat;
+    const boosters = collectBoosterPayload();
     const res = await api('/api/public/generate-card', {
       method: 'POST',
       body: JSON.stringify({
@@ -330,6 +513,7 @@ async function runGuestGenerate(preferredPresetId = null) {
         preferredPresetId,
         hasCustomPortrait: Boolean(app.guest.photoDataUrl),
         fallbackName: prevName && prevName !== '你的姓名' ? prevName : undefined,
+        ...boosters,
       }),
     });
     app.guest.draft = res.cardData;
@@ -339,6 +523,15 @@ async function runGuestGenerate(preferredPresetId = null) {
     if (prevWechat && !app.guest.draft.profile.wechat) app.guest.draft.profile.wechat = prevWechat;
     if (app.guest.photoDataUrl) app.guest.draft.profile.photoUrl = app.guest.photoDataUrl;
     if (app.guest.wechatQrDataUrl) app.guest.draft.profile.wechatQrUrl = app.guest.wechatQrDataUrl;
+    if (app.guest.workPhotos.length) {
+      app.guest.workPhotos.forEach((wp, i) => {
+        if (app.guest.draft.profile.works[i]) {
+          app.guest.draft.profile.works[i].photo = wp.dataUrl;
+          if (wp.title) app.guest.draft.profile.works[i].title = wp.title;
+        }
+      });
+    }
+    stopVoiceInput();
     app.guest.stage = 'result';
     app.guest.previewStep = 0;
     renderGuestStage();
@@ -364,7 +557,11 @@ function renderGuestStage() {
   document.getElementById('guestComposerStage').classList.toggle('hidden', isRes);
   document.getElementById('guestResultStage').classList.toggle('hidden', !isRes);
   syncGuestAttachPills();
-  if (!isRes) return;
+  if (!isRes) {
+    renderBoosterWorks();
+    syncBoosterStates();
+    return;
+  }
 
   const d = app.guest.draft;
   const p = d.profile;
@@ -418,6 +615,7 @@ function renderGuestStage() {
 
 function renderGuestPreview() {
   if (!app.guest.draft) return;
+  const targetStep = app.guest.previewStep;
   if (!guestRenderer) {
     guestRenderer = window.CardRenderer.create(document.getElementById('guestCardMount'), {
       isPublic: false,
@@ -430,7 +628,7 @@ function renderGuestPreview() {
     });
   }
   guestRenderer.setCard(app.guest.draft, { shareUrl: `${app.sysInfo.shareBaseUrl}/c/preview` });
-  guestRenderer.setStep(app.guest.previewStep);
+  guestRenderer.setStep(targetStep);
 }
 
 function setGuestPreviewStep(i) {
@@ -469,6 +667,35 @@ async function claimGuestCard(openQrAfter = true) {
   await persistGuestDraftForLoggedInUser(openQrAfter);
 }
 
+async function runGuestRefine() {
+  const input = document.getElementById('guestRefineInput');
+  const instruction = input?.value.trim();
+  if (!instruction || !app.guest.draft) {
+    showToast('请输入或语音口述一句微调指令');
+    return;
+  }
+  stopVoiceInput();
+  const btn = document.getElementById('guestRefineBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/public/refine-card', {
+      method: 'POST',
+      body: JSON.stringify({ cardData: app.guest.draft, instruction }),
+    });
+    app.guest.draft = res.cardData;
+    input.value = '';
+    if (/体验券|抖音|小红书|视频号|隐私|手机|报价|预约|问答/.test(instruction)) {
+      app.guest.previewStep = 3;
+    }
+    renderGuestStage();
+    showToast(res.changes?.length ? `已微调：${res.changes.join('、')}` : '已更新名片');
+  } catch (err) {
+    showToast(`微调失败：${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function persistGuestDraftForLoggedInUser(openQrAfter = true) {
   if (!app.guest.draft) return;
   const draft = JSON.parse(JSON.stringify(app.guest.draft));
@@ -482,6 +709,12 @@ async function persistGuestDraftForLoggedInUser(openQrAfter = true) {
       const up = await api('/api/upload', { method: 'POST', body: JSON.stringify({ dataUrl: draft.profile.wechatQrUrl }) });
       draft.profile.wechatQrUrl = up.url;
     }
+    for (const w of (draft.profile.works || [])) {
+      if (w.photo?.startsWith('data:image/')) {
+        const up = await api('/api/upload', { method: 'POST', body: JSON.stringify({ dataUrl: w.photo }) });
+        w.photo = up.url;
+      }
+    }
     const mp = app.guest.matchedPreset || { id: draft.personaId || 'minimal_blank', label: '电子名片' };
     const cleanName = draft.profile.name && draft.profile.name !== '你的姓名' ? draft.profile.name : (app.user?.display_name || '我');
     const title = `${cleanName} · ${mp.label}`;
@@ -493,13 +726,14 @@ async function persistGuestDraftForLoggedInUser(openQrAfter = true) {
     app.guest.draft = null;
     app.guest.photoDataUrl = '';
     app.guest.wechatQrDataUrl = '';
+    app.guest.workPhotos = [];
     app.guest.stage = 'composer';
     document.getElementById('guestView').classList.add('hidden');
     document.getElementById('studioView').classList.remove('hidden');
     loadCardIntoEditor(res.card);
     if (openQrAfter) {
       await openQrModal();
-      showToast('永久二维码已生成，手机微信扫一扫立即体验');
+      showToast('永久二维码与转发海报已就绪');
     } else {
       switchTab('content');
       showToast('已保存进工作台，可继续细调作品与讲解提词卡');
@@ -1815,6 +2049,10 @@ function syncTextInputs() {
   document.getElementById('f_review').value = p.review || '';
   document.getElementById('f_reviewBy').value = p.reviewBy || '';
   document.getElementById('f_tags').value = (p.tags || []).join('，');
+  const findSoc = (pl) => (p.socials || []).find((s) => s.platform === pl)?.handle || '';
+  if (document.getElementById('f_soc_dy')) document.getElementById('f_soc_dy').value = findSoc('抖音');
+  if (document.getElementById('f_soc_xhs')) document.getElementById('f_soc_xhs').value = findSoc('小红书');
+  if (document.getElementById('f_soc_sph')) document.getElementById('f_soc_sph').value = findSoc('视频号');
   syncPhoneLabel();
 
   document.getElementById('svcEditor').innerHTML = (p.services || []).map((s, i) => `
@@ -2004,6 +2242,15 @@ function setTagsField(raw) {
   markDirty(true);
   renderLivePreview();
 }
+function setStudioSocial(platform, val) {
+  const p = app.currentCard.data.profile;
+  const list = Array.isArray(p.socials) ? p.socials.filter((s) => s.platform !== platform) : [];
+  const clean = String(val || '').trim();
+  if (clean) list.push({ platform, handle: clean });
+  p.socials = list;
+  markDirty(true);
+  renderLivePreview();
+}
 function setMetaField(k, v) {
   app.currentCard[k] = v;
   markDirty(true);
@@ -2171,38 +2418,287 @@ function applyOrganizedDraft() {
 }
 
 /* =========================================================================
-   Live QR Modal & 9:16 Lock-Screen Wallpaper
+   Upgraded 4-Mode Delivery Center (WeChat Poster / Pitch+Link / Face QR / Print Stand)
    ========================================================================= */
-async function openQrModal() {
+function buildWechatPitchText() {
+  const d = app.currentCard.data;
+  const p = d.profile;
+  const url = getShareUrl();
+  const isJob = String(d.personaId || '').startsWith('job');
+  if (isJob) {
+    return `您好，我是${p.name}（${p.role}），这是我的个人互动简历名片，里面有核心项目实绩，手机点开即可浏览，也可导出 A4 简历：\n${url}`;
+  }
+  const hasCoupon = d.toolType === 'coupon' && p.coupon?.title;
+  return `您好，我是${p.name}（${p.role} · ${p.org}）。这是我的电子名片，里面有我过往的代表${p.workTabName || '案例'}${hasCoupon ? `，还附带了「${p.coupon.title}」` : ''}，您手机点开随时查看：\n${url}`;
+}
+
+async function openQrModal(initialTab = 'poster') {
   if (app.isDirty) {
     const ok = await saveCurrentCard(true);
     if (!ok) return;
   }
   const url = getShareUrl();
   const p = app.currentCard.data.profile;
-  document.getElementById('modalQrBox').innerHTML = window.MiniQR.toSVG(url, 180, '#171717', '#FFFFFF');
+  document.getElementById('modalQrBox').innerHTML = window.MiniQR.toSVG(url, 168, '#171717', '#FFFFFF');
   document.getElementById('modalQrName').textContent = `${p.name} · ${p.role}`;
   document.getElementById('modalQrSub').textContent = p.org;
   document.getElementById('modalLiveUrl').textContent = url;
   document.getElementById('modalOpenLiveLink').href = `/c/${encodeURIComponent(app.currentCard.slug)}`;
+  document.getElementById('modalPitchBox').textContent = buildWechatPitchText();
   document.getElementById('modalLanTip').textContent = app.sysInfo.publicBaseUrl
-    ? '已绑定公网正式域名：任何人用微信扫一扫上方二维码即可在手机上实时查看。'
-    : '局域网真机测试模式：手机连同一个 Wi-Fi，用微信扫一扫上方二维码即可立刻真机体验。正式上线公网时在 .env 填入 PUBLIC_BASE_URL 即可。';
+    ? '已绑定公网正式域名：任何人用微信扫一扫或点开链接即可在手机上实时查看。'
+    : '局域网真机测试模式：手机连同一个 Wi-Fi，用微信扫一扫即可真机体验。上线公网后在 .env 填入 PUBLIC_BASE_URL 即切正式域名。';
+
+  app.deliveryTab = initialTab;
   document.getElementById('qrModal').classList.add('open');
+  switchDeliveryTab(initialTab);
+}
+
+function switchDeliveryTab(tab) {
+  app.deliveryTab = tab;
+  document.querySelectorAll('#deliveryTabs .m-pill').forEach((el) => el.classList.toggle('active', el.dataset.dtab === tab));
+  ['poster', 'link', 'face', 'print'].forEach((k) => {
+    document.getElementById(`dpanel-${k}`)?.classList.toggle('hidden', k !== tab);
+  });
+  if (tab === 'poster') renderSharePosterCanvas();
+  if (tab === 'face') renderWallpaper();
+  if (tab === 'print') renderPrintStandCanvas();
 }
 
 function copyLiveUrl() {
   copyText(getShareUrl(), '已复制名片公开链接');
 }
 
-async function openWallpaperModal() {
-  if (app.isDirty) await saveCurrentCard(true);
-  renderWallpaper();
-  document.getElementById('wallpaperModal').classList.add('open');
+function copyWechatPitch() {
+  copyText(buildWechatPitchText(), '已复制微信转发开场白与链接，去微信粘贴即可');
+}
+
+function wrapCanvasText(ctx, text, x, y, maxW, lineH, maxLines) {
+  const chars = Array.from(String(text || ''));
+  const noLineStart = /^[，。、；：！？,.;:!?）)】」》]/;
+  let line = '';
+  let row = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const test = line + ch;
+    if (ctx.measureText(test).width > maxW && line) {
+      // Avoid hanging punctuation at start of next line
+      if (noLineStart.test(ch)) {
+        line += ch;
+        continue;
+      }
+      row++;
+      if (row >= maxLines) {
+        ctx.fillText(line.slice(0, -1) + '…', x, y + (row - 1) * lineH);
+        return;
+      }
+      ctx.fillText(line, x, y + (row - 1) * lineH);
+      line = ch;
+    } else {
+      line = test;
+    }
+  }
+  if (line && row < maxLines) ctx.fillText(line, x, y + row * lineH);
+}
+
+function renderSharePosterCanvas() {
+  const c = document.getElementById('posterCanvas');
+  if (!c || !app.currentCard) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const d = app.currentCard.data;
+  const sk = SKINS.find((s) => s.id === d.skin) || SKINS[0];
+  const p = d.profile;
+  const url = getShareUrl();
+
+  ctx.fillStyle = sk.bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Inner white editorial card
+  const m = 28;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.roundRect(m, m, W - m * 2, H - m * 2, 24);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Top banner image
+  const bImg = new Image();
+  bImg.crossOrigin = 'anonymous';
+  bImg.onload = () => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(m + 14, m + 14, W - (m + 14) * 2, 224, 16);
+    ctx.clip();
+    ctx.translate(m + 14, m + 14);
+    drawFit(ctx, bImg, W - (m + 14) * 2, 224, 100, 0);
+    ctx.restore();
+    drawAvatarCircle();
+  };
+  bImg.src = p.bannerUrl || '/demo/office.jpg';
+
+  function drawAvatarCircle() {
+    const aImg = new Image();
+    aImg.crossOrigin = 'anonymous';
+    aImg.onload = () => {
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(m + 78, m + 236, 50, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(m + 78, m + 236, 45, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(m + 33, m + 191);
+      const isFemaleDemo = p.photoUrl === '/demo/female.jpg';
+      if (isFemaleDemo) {
+        const s = Math.max(90 / aImg.width, 90 / aImg.height) * 1.75;
+        ctx.drawImage(aImg, -aImg.width * s * 0.36, -aImg.height * s * 0.08, aImg.width * s, aImg.height * s);
+      } else {
+        drawFit(ctx, aImg, 90, 90, 118, -10);
+      }
+      ctx.restore();
+    };
+    aImg.src = p.photoUrl || '/demo/female.jpg';
+  }
+  drawAvatarCircle();
+
+  // Name, Role, Bio
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#181715';
+  ctx.font = '700 34px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(p.name || '', m + 146, m + 276);
+
+  ctx.fillStyle = '#5E5B55';
+  ctx.font = '500 18px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(`${p.role || ''} · ${p.org || ''}`.slice(0, 22), m + 146, m + 308);
+
+  ctx.fillStyle = '#2B2A27';
+  ctx.font = '400 19px "PingFang SC","Microsoft YaHei",sans-serif';
+  wrapCanvasText(ctx, p.bio || '', m + 32, m + 362, W - (m + 32) * 2, 30, 3);
+
+  // 3 service bullet highlights
+  const svcs = (p.services || []).slice(0, 3);
+  svcs.forEach((s, i) => {
+    const sy = m + 468 + i * 34;
+    ctx.fillStyle = sk.accent;
+    ctx.beginPath();
+    ctx.arc(m + 40, sy - 6, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#33322E';
+    ctx.font = '600 18px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(String(s.t || '').slice(0, 20), m + 54, sy);
+  });
+
+  // Footer divider + Permanent QR block
+  const fy = H - m - 168;
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(m + 28, fy);
+  ctx.lineTo(W - m - 28, fy);
+  ctx.stroke();
+
+  const qsz = 128;
+  window.MiniQR.drawCanvas(ctx, url, W - m - 32 - qsz, fy + 20, qsz, '#171717', '#FFFFFF');
+
+  ctx.fillStyle = sk.accent;
+  ctx.font = '700 20px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('长按识别二维码', m + 32, fy + 62);
+  ctx.fillStyle = '#5E5B55';
+  ctx.font = '500 16px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('查看完整案例、作品与联系方式', m + 32, fy + 94);
+  if (p.wechat) {
+    ctx.fillStyle = '#8C887F';
+    ctx.font = '500 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(`微信号：${p.wechat}`, m + 32, fy + 126);
+  }
+}
+
+function renderPrintStandCanvas() {
+  const c = document.getElementById('printCanvas');
+  if (!c || !app.currentCard) return;
+  const ctx = c.getContext('2d');
+  const W = c.width, H = c.height;
+  const d = app.currentCard.data;
+  const sk = SKINS.find((s) => s.id === d.skin) || SKINS[0];
+  const p = d.profile;
+  const url = getShareUrl();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top accent bar
+  ctx.fillStyle = sk.accent;
+  ctx.fillRect(0, 0, W, 16);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#171717';
+  ctx.font = '700 44px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(p.name || '', W / 2, 114);
+
+  ctx.fillStyle = '#5E5B55';
+  ctx.font = '500 24px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(`${p.role || ''}${p.org ? ` · ${p.org}` : ''}`.slice(0, 26), W / 2, 160);
+
+  // Crisp QR frame
+  const qsz = 380;
+  const qx = (W - qsz) / 2;
+  const qy = 216;
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(qx - 24, qy - 24, qsz + 48, qsz + 48, 28);
+  ctx.stroke();
+  window.MiniQR.drawCanvas(ctx, url, qx, qy, qsz, '#111111', '#FFFFFF');
+
+  ctx.fillStyle = sk.accent;
+  ctx.font = '700 28px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('微信扫一扫 · 查看我的电子名片', W / 2, 694);
+
+  ctx.fillStyle = '#666660';
+  ctx.font = '500 21px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('作品案例 · 业务介绍 · 一键加微信', W / 2, 742);
+
+  if (p.wechat) {
+    ctx.fillStyle = '#8C887F';
+    ctx.font = '500 20px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(`微信号：${p.wechat}`, W / 2, 816);
+  }
+}
+
+function openPresentQrOverlay() {
+  if (!app.currentCard) return;
+  closeModal('qrModal');
+  const p = app.currentCard.data.profile;
+  const url = getShareUrl();
+  document.getElementById('presentAvatar').src = p.photoUrl || '/demo/female.jpg';
+  document.getElementById('presentName').textContent = p.name || '';
+  document.getElementById('presentRole').textContent = `${p.role || ''}${p.org ? ` · ${p.org}` : ''}`;
+  document.getElementById('presentQrBox').innerHTML = window.MiniQR.toSVG(url, 224, '#111111', '#FFFFFF');
+  document.getElementById('presentSub').textContent = p.wechat ? `微信号：${p.wechat}` : url;
+  document.getElementById('presentQrOverlay').classList.add('open');
+}
+
+function closePresentQrOverlay() {
+  document.getElementById('presentQrOverlay').classList.remove('open');
+}
+
+function downloadDeliveryCanvas(canvasId, suffix) {
+  const c = document.getElementById(canvasId);
+  if (!c) return;
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = `${app.currentCard?.data?.profile?.name || '个人'}-${suffix}.png`;
+  a.click();
+  showToast(`已保存 ${suffix} PNG`);
 }
 
 function renderWallpaper() {
   const c = document.getElementById('wpCanvas');
+  if (!c || !app.currentCard) return;
   const ctx = c.getContext('2d');
   const W = c.width, H = c.height;
   const d = app.currentCard.data;
@@ -2253,14 +2749,6 @@ function renderWallpaper() {
   ctx.fillText('微信扫一扫 · 查看我的名片与联系方式', W / 2, cy + 642);
 }
 
-function downloadWallpaper() {
-  const a = document.createElement('a');
-  a.href = document.getElementById('wpCanvas').toDataURL('image/png');
-  a.download = `${app.currentCard.data.profile.name || '个人'}-锁屏亮码壁纸.png`;
-  a.click();
-  showToast('已保存锁屏亮码壁纸 PNG');
-}
-
 function closeModal(id) {
   document.getElementById(id).classList.remove('open');
 }
@@ -2282,9 +2770,15 @@ function fallbackCopy(txt, msg) {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && app.wizard.open && app.wizard.mode !== 'onboarding') {
-    closeIndustryWizard();
-    return;
+  if (e.key === 'Escape') {
+    if (document.getElementById('presentQrOverlay')?.classList.contains('open')) {
+      closePresentQrOverlay();
+      return;
+    }
+    if (app.wizard.open && app.wizard.mode !== 'onboarding') {
+      closeIndustryWizard();
+      return;
+    }
   }
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
   if (app.wizard.open) return;

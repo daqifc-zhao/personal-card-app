@@ -510,6 +510,21 @@
       return '';
     }
 
+    function renderSocialStrip() {
+      const socials = (cardData.profile?.socials || []).filter((s) => s && s.platform && s.handle);
+      if (!socials.length) return '';
+      return `
+        <div class="social-strip">
+          ${socials.map((s) => `
+            <button class="social-pill" data-act="copy-social" data-platform="${escA(s.platform)}" data-handle="${escA(s.handle)}" type="button">
+              <b>${esc(s.platform)}</b>
+              <span>${esc(s.handle)}</span>
+            </button>
+          `).join('')}
+        </div>
+      `;
+    }
+
     function renderContactPage() {
       const mode = getPhonePrivacy();
       return `
@@ -520,6 +535,7 @@
           </div>
           ${renderQrFirstBox()}
           ${renderContactRows({ showWechatRow: false })}
+          ${renderSocialStrip()}
           <button class="save-vcf-btn" data-act="vcard" type="button">保存到手机通讯录</button>
           ${isJobCard() ? `<button class="save-vcf-btn" style="margin-top:7px;" data-act="print-resume" type="button">查看 / 导出 A4 正式单页简历</button>` : ''}
         </div>
@@ -779,6 +795,13 @@
       if (act === 'copy-addr') {
         emitEvent('address');
         defaultCopy(p.address || '', () => emitToast('地址已复制'));
+        return;
+      }
+      if (act === 'copy-social') {
+        emitEvent('tool');
+        const pl = btn.dataset.platform || '主页';
+        const hd = btn.dataset.handle || '';
+        defaultCopy(hd, () => emitToast(`${pl}号已复制：${hd}`));
         return;
       }
       if (act === 'wechat') { openWechatSheet(); return; }

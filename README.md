@@ -10,13 +10,30 @@
 
 ## 实机界面预览
 
-| 1. 免登录一句话 / 语音口述生成 | 2. 工作台实时微调与预览 |
-| :---: | :---: |
-| ![免登录一句话生成](./docs/screenshots/01-landing.png) | ![工作台与实时预览](./docs/screenshots/02-studio.png) |
+### 桌面端核心流程
 
-| 3. 4 种交付物料（海报直印个人微信码） | 4. 手机端默认亮码隐私页 |
+| 1. 免登录一句话 / 语音口述生成 | 2. 6 大类 19 套行业模板挑选 |
 | :---: | :---: |
-| ![3:4微信转发海报与交付中心](./docs/screenshots/03-delivery-poster.png) | ![手机端隐私联系页](./docs/screenshots/04-mobile-privacy.png) |
+| ![免登录一句话生成](./docs/screenshots/01-landing.png) | ![6大类19套行业模板向导](./docs/screenshots/02-industry-wizard.png) |
+
+| 3. 工作台实时微调与预览 | 4. 4 种交付物料（直印个人微信码） |
+| :---: | :---: |
+| ![新版工作台与实时预览](./docs/screenshots/03-studio.png) | ![3:4微信转发海报与交付中心](./docs/screenshots/04-delivery-poster.png) |
+
+### 手机端真实效果
+
+| 封面质感（克制亮色纸感） | 求职交互简历（战绩卡 + 6 维雷达） | 隐私联系页（默认亮微信码 + 预算工具） |
+| :---: | :---: | :---: |
+| ![手机端封面](./docs/screenshots/05-mobile-cover.png) | ![求职交互简历与雷达](./docs/screenshots/06-mobile-resume.png) | ![手机端隐私联系页](./docs/screenshots/07-mobile-privacy.png) |
+
+<details>
+<summary>展开查看更多界面：本地免费修图对比 & 本人后台私有讲解提词卡</summary>
+
+| 免费本地轻修图（原图 / 处理后实时对比） | 本人后台私有讲解提词卡（1 分钟 / 30 秒 / 追问应对） |
+| :---: | :---: |
+| ![本地修图对比](./docs/screenshots/08-photo-retouch.png) | ![本人后台私有讲解提词卡](./docs/screenshots/09-prep-script.png) |
+
+</details>
 
 ---
 

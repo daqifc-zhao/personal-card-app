@@ -1,11 +1,12 @@
 {
   "name": "personal-card-app",
-  "version": "1.0.0",
-  "description": "个人互动电子名片（准公测可自部署版，支持手机扫码活码、AI整理与提词卡）",
-  "private": true,
+  "version": "1.1.0",
+  "description": "个人互动电子名片开源项目（支持 GitHub Pages 纯静态免登录版 + Docker/Node 零依赖自部署全栈版）",
+  "license": "MIT",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "build:static": "node scripts/build-static.js"
   },
   "engines": {
     "node": ">=22.13.0"

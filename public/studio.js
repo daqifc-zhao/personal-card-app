@@ -66,10 +66,10 @@ const GUEST_SAMPLES = {
   factory: '我叫周建军，在义乌开包装礼盒源头工厂 12 年，自有印刷和糊盒产线，500 套起订，3 天打实样，7 天出货，支持视频看车间，微信 zhou_packfactory',
 };
 
-const { esc, escA } = window.CardRenderer;
+const { esc, escA, assetUrl } = window.CardRenderer;
 
 const app = {
-  sysInfo: { shareBaseUrl: window.location.origin, inviteRequired: false, aiTextEnabled: false, aiImageEnabled: false },
+  sysInfo: { staticMode: false, shareBaseUrl: window.location.origin, inviteRequired: false, aiTextEnabled: false, aiImageEnabled: false },
   categories: [],
   presets: {},
   wizardGuides: { CATEGORY_GOALS: {}, EXTRA_SERVICES: {}, EXTRA_TAGS: {}, PRIVACY_MODES: DEFAULT_PRIVACY_MODES },
@@ -99,6 +99,7 @@ const app = {
     busy: false,
   },
   deliveryTab: 'poster',
+  deliveryQrSource: 'wechat', // 'wechat' (domain-free personal WeChat QR) | 'url' (live server card URL)
   voice: { rec: null, activeBtnId: null },
   wizard: {
     open: false,
@@ -148,6 +149,9 @@ function showToast(msg) {
 }
 
 async function api(url, opts = {}) {
+  if (window.__STATIC_MODE__ && typeof window.__LOCAL_API_HANDLER__ === 'function') {
+    return await window.__LOCAL_API_HANDLER__(url, opts);
+  }
   const res = await fetch(url, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -204,6 +208,20 @@ async function init() {
 
     document.getElementById('inviteField').classList.toggle('hidden', !info.inviteRequired);
     document.getElementById('slugPrefix').textContent = `${info.shareBaseUrl.replace(/^https?:\/\//, '')}/c/`;
+
+    // Adapt UI cleanly for GitHub Pages 0-cost static mode
+    if (info.staticMode) {
+      document.getElementById('guestStaticBadge')?.classList.remove('hidden');
+      document.getElementById('guestLoginTopBtn')?.classList.add('hidden');
+      document.getElementById('guestDemoLink')?.classList.add('hidden');
+      document.getElementById('studioLogoutBtn')?.classList.add('hidden');
+      document.getElementById('statsPill')?.classList.add('hidden');
+      document.getElementById('slugFieldWrap')?.classList.add('hidden');
+      document.getElementById('staticSlugNote')?.classList.remove('hidden');
+      const demoBtn = document.getElementById('guestDemoBtn');
+      if (demoBtn) demoBtn.textContent = '先看示例名片与工作台体验 →';
+    }
+
     if (info.aiTextEnabled) {
       document.getElementById('orgSubtitle').textContent = '已接入云端大模型：粘贴旧简历或口语，自动诊断空话并提炼进名片（严禁编造指标）。';
     }
@@ -213,7 +231,20 @@ async function init() {
 
     if (me.user) {
       app.user = me.user;
-      await enterStudio();
+      if (info.staticMode) {
+        // In static mode, load saved cards silently; show 1-sentence landing on first visit, or Studio if user already created cards
+        const cRes = await api('/api/cards');
+        app.cards = cRes.cards || [];
+        if (app.cards.length) {
+          document.getElementById('guestView').classList.add('hidden');
+          document.getElementById('studioView').classList.remove('hidden');
+          loadCardIntoEditor(app.cards[0]);
+        } else {
+          showAuthView();
+        }
+      } else {
+        await enterStudio();
+      }
     } else {
       showAuthView();
     }
@@ -229,7 +260,7 @@ function showAuthView() {
   closeAuthModal();
   document.getElementById('studioView').classList.add('hidden');
   document.getElementById('guestView').classList.remove('hidden');
-  document.getElementById('guestLoginTopBtn').classList.toggle('hidden', Boolean(app.user));
+  document.getElementById('guestLoginTopBtn').classList.toggle('hidden', Boolean(app.user) || Boolean(app.sysInfo.staticMode));
   document.getElementById('guestBackStudioBtn').classList.toggle('hidden', !app.user || !app.cards.length);
   renderGuestStage();
 }
@@ -606,9 +637,9 @@ function renderGuestStage() {
   if (tabBtns[1]) tabBtns[1].textContent = p.bizTabName || '业务';
   if (tabBtns[2]) tabBtns[2].textContent = p.workTabName || '作品';
 
-  document.getElementById('guestClaimBtn').textContent = app.user
-    ? '满意！立即保存并弹出永久二维码 →'
-    : '满意！免费保存并领永久二维码 →';
+  document.getElementById('guestClaimBtn').textContent = app.sysInfo.staticMode
+    ? '满意！立即保存并生成海报 / 交付物料 →'
+    : (app.user ? '满意！立即保存并弹出交付中心 →' : '满意！免费保存并领永久二维码 →');
 
   renderGuestPreview();
 }
@@ -660,7 +691,7 @@ function setGuestPrivacy(mode) {
 
 async function claimGuestCard(openQrAfter = true) {
   if (!app.guest.draft) return;
-  if (!app.user) {
+  if (!app.user && !app.sysInfo.staticMode) {
     openAuthModal('register', openQrAfter ? 'claim_qr' : 'claim_studio');
     return;
   }
@@ -829,6 +860,18 @@ async function submitAuth(e) {
 }
 
 async function quickDemoLogin() {
+  if (app.sysInfo.staticMode) {
+    const res = await api('/api/cards', {
+      method: 'POST',
+      body: JSON.stringify({ presetId: 'designer', title: '陈敏 · 室内设计师示例名片' }),
+    });
+    app.cards.unshift(res.card);
+    document.getElementById('guestView').classList.add('hidden');
+    document.getElementById('studioView').classList.remove('hidden');
+    loadCardIntoEditor(res.card);
+    showToast('已载入室内设计师示例名片，可自由修改并导出海报');
+    return;
+  }
   app.authContext = 'normal';
   document.getElementById('authAccount').value = 'demo';
   document.getElementById('authPassword').value = 'demo123456';
@@ -1003,7 +1046,7 @@ function renderWizardStep1() {
     return `
       <button class="tpl-card ${isCur ? 'current' : ''}" type="button" onclick="chooseWizardIndustry('${p.id}')">
         <div class="tpl-cover">
-          <img src="${escA(p.bannerUrl || '/demo/office.jpg')}" alt="${escA(p.label)}" loading="lazy" />
+          <img src="${escA(assetUrl(p.bannerUrl || '/demo/office.jpg'))}" alt="${escA(p.label)}" loading="lazy" />
           <div class="tpl-cover-badges">
             ${p.badge ? `<span class="tpl-pill-hot">${esc(p.badge)}</span>` : '<span></span>'}
             ${isCur ? `<span class="tpl-pill-cur">当前模板</span>` : ''}
@@ -1148,7 +1191,7 @@ function renderWizardStep2() {
     <div class="wiz-panel-wrap">
       <div class="wiz-selected-banner">
         <div class="wiz-selected-left">
-          <img src="${escA(tpl.bannerUrl || '/demo/office.jpg')}" alt="" />
+          <img src="${escA(assetUrl(tpl.bannerUrl || '/demo/office.jpg'))}" alt="" />
           <div style="min-width:0;">
             <div style="font-size:11px; font-weight:700; color:var(--st-brand);">${esc(cat ? cat.name : '已选行业')}</div>
             <div style="font-size:14.5px; font-weight:700; color:var(--st-ink);">${esc(tpl.label)}</div>
@@ -1355,7 +1398,7 @@ function renderWizardStep3() {
               </div>
             </div>
             <div class="upload-card" style="padding:9px;">
-              <div class="upload-thumb" style="width:48px; height:58px;" id="wizPhotoThumb"><img src="${escA(p.photoUrl || '/demo/female.jpg')}" alt="形象照" /></div>
+              <div class="upload-thumb" style="width:48px; height:58px;" id="wizPhotoThumb"><img src="${escA(assetUrl(p.photoUrl || '/demo/female.jpg'))}" alt="形象照" /></div>
               <div style="flex:1; min-width:0;">
                 <div style="font-size:12px; font-weight:700; margin-bottom:2px;">个人形象照</div>
                 <div style="font-size:10.5px; color:var(--st-muted); line-height:1.35; margin-bottom:6px;">支持任意生活照，进工作台还能换底修图</div>
@@ -1671,7 +1714,7 @@ function loadPortraitImageForRetouch(url, markAsDirtyUpload) {
     document.getElementById('photoSourceLabel').textContent = url.startsWith('/demo/') ? '当前：内置实拍示范照' : '当前：自定义上传照片';
     processPhoto(Boolean(markAsDirtyUpload));
   };
-  img.src = url;
+  img.src = assetUrl(url);
 }
 
 function useDemoPortrait(url, label) {
@@ -1913,7 +1956,7 @@ function renderAllControls() {
 
   const tpl = app.presets[d.personaId] || app.presets.minimal_blank || Object.values(app.presets)[0];
   const cat = app.categories.find((c) => c.id === tpl?.category);
-  document.getElementById('curTplThumb').src = tpl?.bannerUrl || d.profile?.bannerUrl || '/demo/office.jpg';
+  document.getElementById('curTplThumb').src = assetUrl(tpl?.bannerUrl || d.profile?.bannerUrl || '/demo/office.jpg');
   document.getElementById('curTplCat').textContent = cat ? cat.name : '行业模板';
   document.getElementById('curTplName').textContent = tpl ? tpl.label : '自定义模板';
   document.getElementById('curTplSub').textContent = tpl ? tpl.sub : '';
@@ -1978,8 +2021,8 @@ function renderPhotoOptionPills() {
 function renderMediaThumbs() {
   const p = app.currentCard?.data?.profile || {};
   const wxEl = document.getElementById('wxQrThumb');
-  wxEl.innerHTML = p.wechatQrUrl ? `<img src="${escA(p.wechatQrUrl)}" alt="微信二维码" />` : '未上传';
-  document.getElementById('bannerThumb').src = p.bannerUrl || '/demo/office.jpg';
+  wxEl.innerHTML = p.wechatQrUrl ? `<img src="${escA(assetUrl(p.wechatQrUrl))}" alt="微信二维码" />` : '未上传';
+  document.getElementById('bannerThumb').src = assetUrl(p.bannerUrl || '/demo/office.jpg');
 }
 
 function renderLayoutList() {
@@ -2418,18 +2461,97 @@ function applyOrganizedDraft() {
 }
 
 /* =========================================================================
-   Upgraded 4-Mode Delivery Center (WeChat Poster / Pitch+Link / Face QR / Print Stand)
+   Upgraded 4-Mode Delivery Center (Direct WeChat QR + 3:4 Poster + Standalone HTML + Fullscreen QR + Print Stand)
    ========================================================================= */
 function buildWechatPitchText() {
   const d = app.currentCard.data;
   const p = d.profile;
   const url = getShareUrl();
   const isJob = String(d.personaId || '').startsWith('job');
+  const includeUrl = !app.sysInfo.staticMode && app.deliveryQrSource === 'url';
+
   if (isJob) {
-    return `您好，我是${p.name}（${p.role}），这是我的个人互动简历名片，里面有核心项目实绩，手机点开即可浏览，也可导出 A4 简历：\n${url}`;
+    return includeUrl
+      ? `您好，我是${p.name}（${p.role}），这是我的个人互动简历名片，里面有核心项目实绩，手机点开即可浏览，也可导出 A4 简历：\n${url}`
+      : `您好，我是${p.name}（${p.role}），附上我的个人名片海报，上面有我的核心经历与联系方式${p.wechat ? `（微信号：${p.wechat}）` : ''}，欢迎随时交流！`;
   }
   const hasCoupon = d.toolType === 'coupon' && p.coupon?.title;
-  return `您好，我是${p.name}（${p.role} · ${p.org}）。这是我的电子名片，里面有我过往的代表${p.workTabName || '案例'}${hasCoupon ? `，还附带了「${p.coupon.title}」` : ''}，您手机点开随时查看：\n${url}`;
+  return includeUrl
+    ? `您好，我是${p.name}（${p.role} · ${p.org}）。这是我的电子名片，里面有我过往的代表${p.workTabName || '案例'}${hasCoupon ? `，还附带了「${p.coupon.title}」` : ''}，您手机点开随时查看：\n${url}`
+    : `您好，我是${p.name}（${p.role} · ${p.org}）。附上我的个人名片海报${hasCoupon ? `（凭海报可享「${p.coupon.title}」）` : ''}，长按图片就能直接加我微信${p.wechat ? `（${p.wechat}）` : ''}，有需要随时联系！`;
+}
+
+function resolveDefaultQrSource() {
+  if (app.sysInfo.staticMode) return 'wechat';
+  const hasWx = Boolean(app.currentCard?.data?.profile?.wechatQrUrl);
+  if (app.sysInfo.publicBaseUrl) return 'url';
+  return hasWx ? 'wechat' : 'wechat';
+}
+
+function syncDeliveryQrUi() {
+  const isStatic = Boolean(app.sysInfo.staticMode);
+  const p = app.currentCard?.data?.profile || {};
+  const hasWx = Boolean(p.wechatQrUrl);
+
+  document.getElementById('qrSrcUrlBtn')?.classList.toggle('hidden', isStatic);
+  document.getElementById('liveUrlSection')?.classList.toggle('hidden', isStatic);
+
+  if (isStatic) app.deliveryQrSource = 'wechat';
+
+  document.getElementById('qrSrcWechatBtn')?.classList.toggle('active', app.deliveryQrSource === 'wechat');
+  document.getElementById('qrSrcUrlBtn')?.classList.toggle('active', app.deliveryQrSource === 'url');
+  document.getElementById('deliveryWxNudge')?.classList.toggle('hidden', !(app.deliveryQrSource === 'wechat' && !hasWx));
+
+  const sub = document.getElementById('deliverySubText');
+  if (sub) {
+    sub.textContent = app.deliveryQrSource === 'wechat'
+      ? '直接印本人微信二维码：免域名、零费用、微信内长按识别永不失效'
+      : '印在线名片网址码：后续修改内容与案例，印出去的二维码永不变';
+  }
+  const posterHint = document.getElementById('posterDescHint');
+  if (posterHint) {
+    posterHint.textContent = app.deliveryQrSource === 'wechat'
+      ? '发私聊、客户群或朋友圈最体面，对方微信内长按海报直接加你微信（无需域名）'
+      : '发私聊、客户群或朋友圈最体面，对方微信内长按识别即可打开你的互动名片页';
+  }
+  const printHint = document.getElementById('printDescHint');
+  if (printHint) {
+    printHint.textContent = app.deliveryQrSource === 'wechat'
+      ? '适合印在纸质名片背面或摆在门店收银台，顾客微信扫码直接加好友，永不失效'
+      : '适合印在纸质名片背面、摆在门店收银台桌牌，内容随时改、此码永不作废';
+  }
+  const pitchEl = document.getElementById('modalPitchBox');
+  if (pitchEl && app.currentCard) pitchEl.textContent = buildWechatPitchText();
+}
+
+function setDeliveryQrSource(src) {
+  app.deliveryQrSource = src;
+  syncDeliveryQrUi();
+  if (app.deliveryTab === 'poster') renderSharePosterCanvas();
+  if (app.deliveryTab === 'face') renderWallpaper();
+  if (app.deliveryTab === 'print') renderPrintStandCanvas();
+}
+
+async function handleDeliveryWechatUpload(e) {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f || !app.currentCard) return;
+  try {
+    showToast('正在上传个人微信二维码...');
+    const url = await uploadImageFile(f, 800);
+    app.currentCard.data.profile.wechatQrUrl = url;
+    app.deliveryQrSource = 'wechat';
+    renderMediaThumbs();
+    renderLivePreview();
+    await saveCurrentCard(true);
+    syncDeliveryQrUi();
+    if (app.deliveryTab === 'poster') renderSharePosterCanvas();
+    if (app.deliveryTab === 'face') renderWallpaper();
+    if (app.deliveryTab === 'print') renderPrintStandCanvas();
+    showToast('个人微信二维码已直接印上交付物料');
+  } catch (err) {
+    showToast(`上传失败：${err.message}`);
+  }
 }
 
 async function openQrModal(initialTab = 'poster') {
@@ -2439,16 +2561,18 @@ async function openQrModal(initialTab = 'poster') {
   }
   const url = getShareUrl();
   const p = app.currentCard.data.profile;
+  app.deliveryQrSource = resolveDefaultQrSource();
+
   document.getElementById('modalQrBox').innerHTML = window.MiniQR.toSVG(url, 168, '#171717', '#FFFFFF');
   document.getElementById('modalQrName').textContent = `${p.name} · ${p.role}`;
   document.getElementById('modalQrSub').textContent = p.org;
   document.getElementById('modalLiveUrl').textContent = url;
   document.getElementById('modalOpenLiveLink').href = `/c/${encodeURIComponent(app.currentCard.slug)}`;
-  document.getElementById('modalPitchBox').textContent = buildWechatPitchText();
   document.getElementById('modalLanTip').textContent = app.sysInfo.publicBaseUrl
     ? '已绑定公网正式域名：任何人用微信扫一扫或点开链接即可在手机上实时查看。'
-    : '局域网真机测试模式：手机连同一个 Wi-Fi，用微信扫一扫即可真机体验。上线公网后在 .env 填入 PUBLIC_BASE_URL 即切正式域名。';
+    : '局域网真机测试模式：手机连同一个 Wi-Fi 可扫码看在线页；对外发陌生客户推荐切上方「本人微信码（免域名永不失效）」。';
 
+  syncDeliveryQrUi();
   app.deliveryTab = initialTab;
   document.getElementById('qrModal').classList.add('open');
   switchDeliveryTab(initialTab);
@@ -2470,7 +2594,35 @@ function copyLiveUrl() {
 }
 
 function copyWechatPitch() {
-  copyText(buildWechatPitchText(), '已复制微信转发开场白与链接，去微信粘贴即可');
+  copyText(buildWechatPitchText(), '已复制微信转发开场白，去微信粘贴即可');
+}
+
+// Draws either user's real uploaded personal WeChat QR image OR fallback encoded QR cleanly into (x, y, sz)
+function drawQrBlockOnCanvas(ctx, x, y, sz, fg = '#171717', bg = '#FFFFFF') {
+  const p = app.currentCard?.data?.profile || {};
+  const useWechatImg = app.deliveryQrSource === 'wechat' && Boolean(p.wechatQrUrl);
+  if (useWechatImg) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(x, y, sz, sz);
+    const qImg = new Image();
+    qImg.crossOrigin = 'anonymous';
+    qImg.onload = () => {
+      const pad = Math.round(sz * 0.04);
+      const box = sz - pad * 2;
+      const scale = Math.min(box / qImg.width, box / qImg.height);
+      const dw = qImg.width * scale;
+      const dh = qImg.height * scale;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, sz, sz);
+      ctx.drawImage(qImg, x + (sz - dw) / 2, y + (sz - dh) / 2, dw, dh);
+    };
+    qImg.src = assetUrl(p.wechatQrUrl);
+    return;
+  }
+  const fallbackPayload = app.deliveryQrSource === 'wechat'
+    ? (p.wechat ? `WECHAT:${p.wechat}` : getShareUrl())
+    : getShareUrl();
+  window.MiniQR.drawCanvas(ctx, fallbackPayload, x, y, sz, fg, bg);
 }
 
 function wrapCanvasText(ctx, text, x, y, maxW, lineH, maxLines) {
@@ -2482,7 +2634,6 @@ function wrapCanvasText(ctx, text, x, y, maxW, lineH, maxLines) {
     const ch = chars[i];
     const test = line + ch;
     if (ctx.measureText(test).width > maxW && line) {
-      // Avoid hanging punctuation at start of next line
       if (noLineStart.test(ch)) {
         line += ch;
         continue;
@@ -2509,12 +2660,11 @@ function renderSharePosterCanvas() {
   const d = app.currentCard.data;
   const sk = SKINS.find((s) => s.id === d.skin) || SKINS[0];
   const p = d.profile;
-  const url = getShareUrl();
+  const isWechatQr = app.deliveryQrSource === 'wechat';
 
   ctx.fillStyle = sk.bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Inner white editorial card
   const m = 28;
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
@@ -2524,7 +2674,6 @@ function renderSharePosterCanvas() {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Top banner image
   const bImg = new Image();
   bImg.crossOrigin = 'anonymous';
   bImg.onload = () => {
@@ -2537,7 +2686,7 @@ function renderSharePosterCanvas() {
     ctx.restore();
     drawAvatarCircle();
   };
-  bImg.src = p.bannerUrl || '/demo/office.jpg';
+  bImg.src = assetUrl(p.bannerUrl || '/demo/office.jpg');
 
   function drawAvatarCircle() {
     const aImg = new Image();
@@ -2561,11 +2710,10 @@ function renderSharePosterCanvas() {
       }
       ctx.restore();
     };
-    aImg.src = p.photoUrl || '/demo/female.jpg';
+    aImg.src = assetUrl(p.photoUrl || '/demo/female.jpg');
   }
   drawAvatarCircle();
 
-  // Name, Role, Bio
   ctx.textAlign = 'left';
   ctx.fillStyle = '#181715';
   ctx.font = '700 34px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -2579,7 +2727,6 @@ function renderSharePosterCanvas() {
   ctx.font = '400 19px "PingFang SC","Microsoft YaHei",sans-serif';
   wrapCanvasText(ctx, p.bio || '', m + 32, m + 362, W - (m + 32) * 2, 30, 3);
 
-  // 3 service bullet highlights
   const svcs = (p.services || []).slice(0, 3);
   svcs.forEach((s, i) => {
     const sy = m + 468 + i * 34;
@@ -2592,7 +2739,6 @@ function renderSharePosterCanvas() {
     ctx.fillText(String(s.t || '').slice(0, 20), m + 54, sy);
   });
 
-  // Footer divider + Permanent QR block
   const fy = H - m - 168;
   ctx.strokeStyle = 'rgba(0,0,0,0.08)';
   ctx.lineWidth = 1.5;
@@ -2602,14 +2748,14 @@ function renderSharePosterCanvas() {
   ctx.stroke();
 
   const qsz = 128;
-  window.MiniQR.drawCanvas(ctx, url, W - m - 32 - qsz, fy + 20, qsz, '#171717', '#FFFFFF');
+  drawQrBlockOnCanvas(ctx, W - m - 32 - qsz, fy + 20, qsz, '#171717', '#FFFFFF');
 
   ctx.fillStyle = sk.accent;
   ctx.font = '700 20px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('长按识别二维码', m + 32, fy + 62);
+  ctx.fillText(isWechatQr ? '长按识别 · 添加微信' : '长按识别二维码', m + 32, fy + 62);
   ctx.fillStyle = '#5E5B55';
   ctx.font = '500 16px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('查看完整案例、作品与联系方式', m + 32, fy + 94);
+  ctx.fillText(isWechatQr ? '随时沟通需求、看近期案例与报价' : '查看完整案例、作品与联系方式', m + 32, fy + 94);
   if (p.wechat) {
     ctx.fillStyle = '#8C887F';
     ctx.font = '500 15px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -2625,12 +2771,10 @@ function renderPrintStandCanvas() {
   const d = app.currentCard.data;
   const sk = SKINS.find((s) => s.id === d.skin) || SKINS[0];
   const p = d.profile;
-  const url = getShareUrl();
+  const isWechatQr = app.deliveryQrSource === 'wechat';
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
-
-  // Subtle top accent bar
   ctx.fillStyle = sk.accent;
   ctx.fillRect(0, 0, W, 16);
 
@@ -2643,7 +2787,6 @@ function renderPrintStandCanvas() {
   ctx.font = '500 24px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.fillText(`${p.role || ''}${p.org ? ` · ${p.org}` : ''}`.slice(0, 26), W / 2, 160);
 
-  // Crisp QR frame
   const qsz = 380;
   const qx = (W - qsz) / 2;
   const qy = 216;
@@ -2652,15 +2795,15 @@ function renderPrintStandCanvas() {
   ctx.beginPath();
   ctx.roundRect(qx - 24, qy - 24, qsz + 48, qsz + 48, 28);
   ctx.stroke();
-  window.MiniQR.drawCanvas(ctx, url, qx, qy, qsz, '#111111', '#FFFFFF');
+  drawQrBlockOnCanvas(ctx, qx, qy, qsz, '#111111', '#FFFFFF');
 
   ctx.fillStyle = sk.accent;
   ctx.font = '700 28px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('微信扫一扫 · 查看我的电子名片', W / 2, 694);
+  ctx.fillText(isWechatQr ? '微信扫一扫 · 直接加我微信' : '微信扫一扫 · 查看我的电子名片', W / 2, 694);
 
   ctx.fillStyle = '#666660';
   ctx.font = '500 21px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('作品案例 · 业务介绍 · 一键加微信', W / 2, 742);
+  ctx.fillText(isWechatQr ? '免输号码 · 扫码即加好友沟通' : '作品案例 · 业务介绍 · 一键加微信', W / 2, 742);
 
   if (p.wechat) {
     ctx.fillStyle = '#8C887F';
@@ -2674,10 +2817,16 @@ function openPresentQrOverlay() {
   closeModal('qrModal');
   const p = app.currentCard.data.profile;
   const url = getShareUrl();
-  document.getElementById('presentAvatar').src = p.photoUrl || '/demo/female.jpg';
+  const useWechatImg = app.deliveryQrSource === 'wechat' && Boolean(p.wechatQrUrl);
+  document.getElementById('presentAvatar').src = assetUrl(p.photoUrl || '/demo/female.jpg');
   document.getElementById('presentName').textContent = p.name || '';
   document.getElementById('presentRole').textContent = `${p.role || ''}${p.org ? ` · ${p.org}` : ''}`;
-  document.getElementById('presentQrBox').innerHTML = window.MiniQR.toSVG(url, 224, '#111111', '#FFFFFF');
+  document.getElementById('presentQrBox').innerHTML = useWechatImg
+    ? `<img src="${escA(assetUrl(p.wechatQrUrl))}" alt="个人微信二维码" style="width:224px;height:224px;object-fit:contain;display:block;" />`
+    : window.MiniQR.toSVG(app.deliveryQrSource === 'wechat' && p.wechat ? `WECHAT:${p.wechat}` : url, 224, '#111111', '#FFFFFF');
+  document.getElementById('presentHeadline').textContent = app.deliveryQrSource === 'wechat'
+    ? '微信扫一扫 · 直接添加我的微信'
+    : '微信扫一扫 · 查看我的名片与联系方式';
   document.getElementById('presentSub').textContent = p.wechat ? `微信号：${p.wechat}` : url;
   document.getElementById('presentQrOverlay').classList.add('open');
 }
@@ -2704,7 +2853,7 @@ function renderWallpaper() {
   const d = app.currentCard.data;
   const sk = SKINS.find((s) => s.id === d.skin) || SKINS[0];
   const p = d.profile;
-  const url = getShareUrl();
+  const isWechatQr = app.deliveryQrSource === 'wechat';
 
   ctx.fillStyle = sk.bg;
   ctx.fillRect(0, 0, W, H);
@@ -2733,7 +2882,7 @@ function renderWallpaper() {
     drawFit(ctx, img, cw - 40, 266, 100, -6);
     ctx.restore();
   };
-  img.src = p.photoUrl || '/demo/female.jpg';
+  img.src = assetUrl(p.photoUrl || '/demo/female.jpg');
 
   ctx.fillStyle = '#171717';
   ctx.font = '700 30px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -2743,10 +2892,113 @@ function renderWallpaper() {
   ctx.fillText(`${p.role || ''} · ${p.org || ''}`.slice(0, 24), W / 2, cy + 366);
 
   const qsz = 204;
-  window.MiniQR.drawCanvas(ctx, url, (W - qsz) / 2, cy + 402, qsz, '#171717', '#FFFFFF');
+  drawQrBlockOnCanvas(ctx, (W - qsz) / 2, cy + 402, qsz, '#171717', '#FFFFFF');
   ctx.fillStyle = sk.accent;
   ctx.font = '600 16px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('微信扫一扫 · 查看我的名片与联系方式', W / 2, cy + 642);
+  ctx.fillText(isWechatQr ? '微信扫一扫 · 直接添加我的微信' : '微信扫一扫 · 查看我的名片与联系方式', W / 2, cy + 642);
+}
+
+/* =========================================================================
+   Single-File Offline Interactive HTML Card Export (Zero Server / Zero Domain)
+   ========================================================================= */
+function imageToInlineDataUrl(url, maxEdge = 900) {
+  return new Promise((resolve) => {
+    if (!url || String(url).startsWith('data:image/')) return resolve(url || '');
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.86));
+      } catch {
+        resolve(url);
+      }
+    };
+    img.onerror = () => resolve(url);
+    img.src = assetUrl(url);
+  });
+}
+
+async function exportStandaloneHtml() {
+  if (!app.currentCard) return;
+  const btn = document.getElementById('exportHtmlBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '正在打包单文件离线名片...'; }
+  try {
+    const base = window.__ASSET_BASE__ ? `${window.__ASSET_BASE__}/shared` : '/shared';
+    const [cardCss, qrJs, rendererJs] = await Promise.all([
+      fetch(`${base}/card.css`).then((r) => r.text()),
+      fetch(`${base}/qr.js`).then((r) => r.text()),
+      fetch(`${base}/card-renderer.js`).then((r) => r.text()),
+    ]);
+
+    // Deep clone & enforce strict privacy sanitization before export
+    const exportData = JSON.parse(JSON.stringify(app.currentCard.data));
+    const p = exportData.profile || {};
+    if (p.qaPrep) delete p.qaPrep;
+    if (getCardPhonePrivacy(exportData) === 'wechat_only') p.phone = '';
+
+    // Inline all photos into base64 so the single .html works offline anywhere!
+    p.photoUrl = await imageToInlineDataUrl(p.photoUrl || '/demo/female.jpg', 900);
+    p.bannerUrl = await imageToInlineDataUrl(p.bannerUrl || '/demo/office.jpg', 1000);
+    if (p.wechatQrUrl) p.wechatQrUrl = await imageToInlineDataUrl(p.wechatQrUrl, 680);
+    for (const w of (p.works || [])) {
+      if (w.photo) w.photo = await imageToInlineDataUrl(w.photo, 900);
+    }
+
+    const safeJson = JSON.stringify(exportData).replace(/</g, '\\u003c');
+    const safeCss = cardCss.replace(/<\/style/gi, '<\\/style');
+    const safeJs = `${qrJs}\n;\n${rendererJs}`.replace(/<\/script/gi, '<\\/script');
+    const title = `${p.name || '个人'}${p.role ? ` · ${p.role}` : ''} · 互动电子名片`;
+
+    const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+<title>${esc(title)}</title>
+<style>${safeCss}
+html,body{margin:0;padding:0;width:100%;height:100%;background:#ECECE8;font-family:"PingFang SC","Microsoft YaHei",sans-serif;}
+.pub-wrap{width:100%;height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+.pub-frame{width:100%;height:100%;position:relative;overflow:hidden;}
+.pub-toast{position:fixed;left:50%;bottom:84px;transform:translate(-50%,8px);z-index:90;background:rgba(24,24,27,0.92);color:#fff;padding:8px 16px;border-radius:999px;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:all 180ms ease;white-space:nowrap;}
+.pub-toast.show{opacity:1;transform:translate(-50%,0);}
+@media(min-width:520px){.pub-wrap{padding:18px 16px;}.pub-frame{width:400px;height:min(790px,calc(100dvh - 44px));border-radius:26px;box-shadow:0 22px 54px -16px rgba(0,0,0,0.22),0 0 0 1px rgba(0,0,0,0.06);}}
+</style>
+</head>
+<body>
+<div class="pub-wrap"><main class="pub-frame" id="cardMount"></main></div>
+<div class="pub-toast" id="pubToast" role="status" aria-live="polite"></div>
+<script>${safeJs}<\/script>
+<script>
+(function(){
+  var data = ${safeJson};
+  var toastEl = document.getElementById('pubToast'), timer = null;
+  function showToast(m){ toastEl.textContent=m; toastEl.classList.add('show'); clearTimeout(timer); timer=setTimeout(function(){toastEl.classList.remove('show');},2400); }
+  var share = data.profile && data.profile.wechat ? ('WECHAT:' + data.profile.wechat) : window.location.href;
+  var r = window.CardRenderer.create(document.getElementById('cardMount'), { isPublic: true, shareUrl: share, onToast: showToast });
+  r.setCard(data, { shareUrl: share });
+})();
+<\/script>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${p.name || '个人'}-互动电子名片.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showToast('已导出单文件离线互动名片 .html（可直接双击或发好友打开）');
+  } catch (err) {
+    showToast(`导出失败：${err.message}`);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '导出单文件离线互动名片（.html）'; }
+  }
 }
 
 function closeModal(id) {

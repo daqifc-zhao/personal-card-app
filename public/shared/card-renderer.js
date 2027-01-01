@@ -1,5 +1,13 @@
 /* Shared Interactive Card Renderer — powers both Studio preview & live /c/:slug */
 (function (global) {
+  function assetUrl(u) {
+    if (!u) return '';
+    if (global.__ASSET_BASE__ && typeof u === 'string' && u.startsWith('/demo/')) {
+      return global.__ASSET_BASE__ + u;
+    }
+    return u;
+  }
+
   function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
@@ -276,7 +284,7 @@
       const p = cardData.profile || {};
       const hasRealQr = Boolean(p.wechatQrUrl);
       const qrThumb = hasRealQr
-        ? `<img src="${escA(p.wechatQrUrl)}" alt="微信二维码" />`
+        ? `<img src="${escA(assetUrl(p.wechatQrUrl))}" alt="微信二维码" />`
         : (global.MiniQR ? global.MiniQR.toSVG(meta.shareUrl, 84, '#171717', '#FFFFFF') : '');
       const title = hasRealQr ? '微信二维码名片' : '扫码加微信沟通';
       const hint = hasRealQr
@@ -387,7 +395,7 @@
           <span style="font-size:11.5px; color:var(--c-muted);">点击可看详情</span>
         </div>
         <button class="lead-work" data-act="work-detail" data-idx="0" type="button">
-          <img src="${escA(lead.photo)}" alt="${escA(lead.title)}" />
+          <img src="${escA(assetUrl(lead.photo))}" alt="${escA(lead.title)}" />
           <div class="lead-work-body">
             <div class="work-title">${esc(lead.title)}</div>
             <div class="work-meta">${esc(lead.meta)}</div>
@@ -398,7 +406,7 @@
           <div class="work-grid">
             ${rest.map((w, idx) => `
               <button class="work-tile" data-act="work-detail" data-idx="${idx + 1}" type="button">
-                <img src="${escA(w.photo)}" alt="${escA(w.title)}" />
+                <img src="${escA(assetUrl(w.photo))}" alt="${escA(w.title)}" />
                 <div class="work-tile-body">
                   <div class="work-tile-t">${esc(w.title)}</div>
                   <div class="work-tile-m">${esc(w.meta)}</div>
@@ -557,7 +565,7 @@
       const p = cardData.profile || {};
       const hasRealQr = Boolean(p.wechatQrUrl);
       const qrBlock = hasRealQr
-        ? `<img class="wx-qr-img" src="${escA(p.wechatQrUrl)}" alt="个人微信二维码" />`
+        ? `<img class="wx-qr-img" src="${escA(assetUrl(p.wechatQrUrl))}" alt="个人微信二维码" />`
         : (global.MiniQR ? global.MiniQR.toSVG(meta.shareUrl, 148, '#171717', '#FFFFFF') : '');
       const hintText = hasRealQr
         ? (isWeChat ? '长按上方二维码识别添加微信' : '用微信扫一扫上方二维码添加好友')
@@ -602,7 +610,7 @@
       const w = cardData.profile?.works?.[i];
       if (!w) return;
       openSheet(w.title, `
-        <img src="${escA(w.photo)}" alt="${escA(w.title)}" style="width:100%; border-radius:12px; margin-bottom:12px; display:block;" />
+        <img src="${escA(assetUrl(w.photo))}" alt="${escA(w.title)}" style="width:100%; border-radius:12px; margin-bottom:12px; display:block;" />
         <div style="font-size:13px; font-weight:700; color:var(--c-accent); margin-bottom:6px;">${esc(w.meta)}</div>
         <p style="font-size:13px; line-height:1.65; color:var(--c-sub); margin:0 0 14px;">${esc(w.desc)}</p>
         <button class="tool-cta" data-act="wechat" type="button">加微信进一步沟通</button>
@@ -635,9 +643,10 @@
       const active = getActiveModules();
       if (ui.step >= active.length) ui.step = 0;
 
-      const photoUrl = p.photoUrl || '/demo/female.jpg';
-      const bannerUrl = p.bannerUrl || p.bannerImg || '/demo/office.jpg';
-      const avatarCls = photoUrl === '/demo/female.jpg' ? 'avatar-closeup' : '';
+      const rawPhotoUrl = p.photoUrl || '/demo/female.jpg';
+      const photoUrl = assetUrl(rawPhotoUrl);
+      const bannerUrl = assetUrl(p.bannerUrl || p.bannerImg || '/demo/office.jpg');
+      const avatarCls = rawPhotoUrl === '/demo/female.jpg' ? 'avatar-closeup' : '';
       const fw = cardData.framework || 'slides';
       const coverMode = cardData.coverMode || 'banner';
 
@@ -910,5 +919,5 @@
     };
   }
 
-  global.CardRenderer = { create, downloadVcfFile, openPrintResume, esc, escA };
+  global.CardRenderer = { create, downloadVcfFile, openPrintResume, assetUrl, esc, escA };
 })(window);

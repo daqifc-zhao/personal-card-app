@@ -19,7 +19,8 @@
       <span class="brand-title">互动电子名片</span>
     </div>
     <div style="display:flex; align-items:center; gap:8px;">
-      <a class="btn btn-sm" href="/c/demo" target="_blank" rel="noopener">看公开示例</a>
+      <span class="static-badge hidden" id="guestStaticBadge">GitHub 开源免登录版 · 本地保存</span>
+      <a class="btn btn-sm" id="guestDemoLink" href="/c/demo" target="_blank" rel="noopener">看公开示例</a>
       <button class="btn btn-sm hidden" id="guestBackStudioBtn" type="button" onclick="returnToStudioFromGuest()">返回我的工作台</button>
       <button class="btn btn-primary btn-sm" id="guestLoginTopBtn" type="button" onclick="openAuthModal('login', 'normal')">已有账号？登录</button>
     </div>
@@ -106,7 +107,7 @@
       <div class="guest-alt-links">
         <button class="auth-link" type="button" onclick="openGuestTemplateBrowse()">不想打字？按 6 大类 19 套行业模板挑 →</button>
         <span>·</span>
-        <button class="auth-link" type="button" onclick="quickDemoLogin()">用示例账号直接进工作台体验</button>
+        <button class="auth-link" id="guestDemoBtn" type="button" onclick="quickDemoLogin()">用示例账号直接进工作台体验</button>
       </div>
     </div>
 
@@ -337,7 +338,7 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>
         <span>扫码与交付</span>
       </button>
-      <button class="btn btn-sm" type="button" onclick="logout()" title="退出当前账号">退出</button>
+      <button class="btn btn-sm" id="studioLogoutBtn" type="button" onclick="logout()" title="退出当前账号">退出</button>
     </div>
   </header>
 
@@ -601,13 +602,14 @@
               <label>后台管理标题（仅自己区分多张名片用）</label>
               <input class="input" id="f_cardTitle" oninput="setMetaField('title',this.value)" />
             </div>
-            <div class="field">
+            <div class="field" id="slugFieldWrap">
               <label>专属公开短链（字母 / 数字 / 横线）</label>
               <div class="slug-input-wrap">
                 <span class="slug-prefix" id="slugPrefix">/c/</span>
                 <input id="f_slug" oninput="setMetaField('slug',this.value)" placeholder="例如 chenmin" />
               </div>
             </div>
+            <div class="note-box hidden" id="staticSlugNote">当前为 GitHub Pages 纯静态免登录版，名片保存在本机浏览器中，导出海报/壁纸/桌牌时直接印你的个人微信二维码（免域名、永不失效）。如需在线短链 `/c/名字` 与扫码统计，可按 README 自部署 Docker 版。</div>
           </div>
 
           <div class="sec">
@@ -714,25 +716,38 @@
 
 <!-- Upgraded 4-Mode Delivery Center Modal -->
 <div class="modal-mask" id="qrModal" onclick="if(event.target===this) closeModal('qrModal')">
-  <div class="modal-card" style="width:min(560px,100%);">
+  <div class="modal-card" style="width:min(580px,100%);">
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
       <div>
         <div style="font-size:16px; font-weight:700;">发给客户 · 4 种交付方式</div>
-        <div style="font-size:11.5px; color:var(--st-muted);">改名片内容，永久二维码始终不变</div>
+        <div style="font-size:11.5px; color:var(--st-muted);" id="deliverySubText">支持直接印本人微信码（免域名永不失效）或在线名片链接</div>
       </div>
       <button class="icon-btn" type="button" onclick="closeModal('qrModal')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
 
+    <div class="qr-source-bar" id="deliveryQrBar">
+      <span style="font-size:12px; font-weight:700; color:var(--st-ink);">海报/壁纸/桌牌印哪个码？</span>
+      <div class="pill-row">
+        <button class="pill-btn active" id="qrSrcWechatBtn" type="button" onclick="setDeliveryQrSource('wechat')">本人微信码（免域名永不失效）</button>
+        <button class="pill-btn" id="qrSrcUrlBtn" type="button" onclick="setDeliveryQrSource('url')">在线名片网址码</button>
+      </div>
+    </div>
+
+    <div class="qr-upload-nudge hidden" id="deliveryWxNudge">
+      <span>还没上传个人微信二维码（当前暂用演示占位码）。上传后微信长按海报 100% 直接加好友，不依赖任何域名。</span>
+      <label class="btn btn-primary btn-sm" style="cursor:pointer; flex-shrink:0;">立即上传微信码<input type="file" accept="image/*" style="display:none;" onchange="handleDeliveryWechatUpload(event)" /></label>
+    </div>
+
     <div class="modal-tabs" id="deliveryTabs">
       <button class="m-pill active" data-dtab="poster" type="button" onclick="switchDeliveryTab('poster')">微信转发海报</button>
-      <button class="m-pill" data-dtab="link" type="button" onclick="switchDeliveryTab('link')">发链接与话术</button>
+      <button class="m-pill" data-dtab="link" type="button" onclick="switchDeliveryTab('link')">话术 / 导出文件</button>
       <button class="m-pill" data-dtab="face" type="button" onclick="switchDeliveryTab('face')">当面亮码 / 壁纸</button>
       <button class="m-pill" data-dtab="print" type="button" onclick="switchDeliveryTab('print')">线下桌牌印刷码</button>
     </div>
 
     <!-- Tab 1: 3:4 WeChat Share Poster -->
     <div id="dpanel-poster">
-      <div style="font-size:12px; color:var(--st-muted); margin-bottom:10px; text-align:center;">发私聊、客户群或朋友圈最体面，对方微信内长按图片识别二维码即进你的名片</div>
+      <div style="font-size:12px; color:var(--st-muted); margin-bottom:10px; text-align:center;" id="posterDescHint">发私聊、客户群或朋友圈最体面，对方微信内长按图片识别二维码即可联系你</div>
       <div class="poster-wrap"><canvas id="posterCanvas" width="600" height="800"></canvas></div>
       <div style="display:flex; gap:8px;">
         <button class="btn btn-primary" style="flex:1.2;" type="button" onclick="downloadDeliveryCanvas('posterCanvas', '转发海报')">保存 3:4 转发海报 PNG</button>
@@ -740,23 +755,28 @@
       </div>
     </div>
 
-    <!-- Tab 2: Link + Pitch + VCF + A4 -->
+    <!-- Tab 2: Pitch + Standalone HTML + VCF + A4 (+ Live Link in Self-Hosted Mode) -->
     <div id="dpanel-link" class="hidden">
-      <div style="text-align:center; padding:2px 0 6px;">
-        <div id="modalQrBox" style="display:inline-block; padding:10px; background:#fff; border:1px solid var(--st-border); border-radius:12px;"></div>
-        <div style="font-size:15px; font-weight:700; margin-top:8px;" id="modalQrName"></div>
-        <div style="font-size:12px; color:var(--st-muted); margin-top:2px;" id="modalQrSub"></div>
+      <div id="liveUrlSection">
+        <div style="text-align:center; padding:2px 0 6px;">
+          <div id="modalQrBox" style="display:inline-block; padding:10px; background:#fff; border:1px solid var(--st-border); border-radius:12px;"></div>
+          <div style="font-size:15px; font-weight:700; margin-top:8px;" id="modalQrName"></div>
+          <div style="font-size:12px; color:var(--st-muted); margin-top:2px;" id="modalQrSub"></div>
+        </div>
+        <div class="live-url-box">
+          <div class="live-url-txt" id="modalLiveUrl"></div>
+          <button class="btn btn-sm" type="button" onclick="copyLiveUrl()">复制</button>
+          <a class="btn btn-sm btn-brand" id="modalOpenLiveLink" href="/c/demo" target="_blank" rel="noopener">打开</a>
+        </div>
+        <div class="note-box" id="modalLanTip" style="margin-bottom:10px;"></div>
       </div>
-      <div class="live-url-box">
-        <div class="live-url-txt" id="modalLiveUrl"></div>
-        <button class="btn btn-sm" type="button" onclick="copyLiveUrl()">复制</button>
-        <a class="btn btn-sm btn-brand" id="modalOpenLiveLink" href="/c/demo" target="_blank" rel="noopener">打开</a>
-      </div>
-      <div style="font-size:12px; font-weight:700; margin-top:6px;">已配好微信私聊开场话术（直接粘进微信发客户）：</div>
+
+      <div style="font-size:12px; font-weight:700; margin-top:4px;">已配好微信私聊开场话术（直接粘进微信发客户）：</div>
       <div class="pitch-box" id="modalPitchBox"></div>
-      <div class="note-box" id="modalLanTip" style="margin-bottom:10px;"></div>
+
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button class="btn btn-primary" style="flex:1 1 100%;" type="button" onclick="copyWechatPitch()">一键复制开场话术 + 名片链接</button>
+        <button class="btn btn-primary" style="flex:1 1 100%;" type="button" onclick="copyWechatPitch()">一键复制微信开场话术</button>
+        <button class="btn btn-brand" style="flex:1 1 100%;" id="exportHtmlBtn" type="button" onclick="exportStandaloneHtml()">导出单文件离线互动名片（.html）</button>
         <button class="btn" style="flex:1;" type="button" onclick="renderer.downloadVcf()">导出 .vcf 通讯录</button>
         <button class="btn" style="flex:1;" type="button" onclick="renderer.openPrintResume()">导出 A4 单页简历</button>
       </div>
@@ -777,7 +797,7 @@
 
     <!-- Tab 4: Print-Ready Table Stand / Business Card Sticker -->
     <div id="dpanel-print" class="hidden">
-      <div style="font-size:12px; color:var(--st-muted); margin-bottom:10px; text-align:center;">适合印在纸质名片背面、摆在门店收银台桌牌或展会易拉宝，内容随时改、此码永不作废</div>
+      <div style="font-size:12px; color:var(--st-muted); margin-bottom:10px; text-align:center;" id="printDescHint">适合印在纸质名片背面、摆在门店收银台桌牌或展会易拉宝</div>
       <div class="poster-wrap"><canvas id="printCanvas" width="720" height="900"></canvas></div>
       <button class="btn btn-primary" style="width:100%;" type="button" onclick="downloadDeliveryCanvas('printCanvas', '高清印刷桌牌码')">下载高清桌牌 / 印刷码 PNG</button>
     </div>
@@ -791,7 +811,7 @@
     <div style="font-size:21px; font-weight:700; color:var(--st-ink);" id="presentName"></div>
     <div style="font-size:12.5px; color:var(--st-muted); margin-top:3px;" id="presentRole"></div>
     <div class="present-qr-box" id="presentQrBox"></div>
-    <div style="font-size:13px; font-weight:700; color:var(--st-brand);">微信扫一扫 · 查看我的名片与联系方式</div>
+    <div style="font-size:13px; font-weight:700; color:var(--st-brand);" id="presentHeadline">微信扫一扫 · 添加我的微信</div>
     <div style="font-size:11.5px; color:var(--st-subtle); margin-top:4px;" id="presentSub"></div>
     <button class="btn" style="margin-top:16px; width:100%;" type="button" onclick="closePresentQrOverlay()">退出全屏亮码</button>
   </div>
